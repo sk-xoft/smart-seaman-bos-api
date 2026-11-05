@@ -67,4 +67,71 @@ class DocumentRequestRepositoryTest {
                 "ORDER BY cancelled_at DESC, dr.submitted_at DESC, dr.created_at DESC"
         ));
     }
+
+    @Test
+    void insertTransactionStoresCodesInsteadOfIds() {
+        when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("PENDING_DOCUMENT_REVIEW"), List.of("PENDING_MARINE_DEPARTMENT_RESULT"));
+        repository.insertDocumentTransaction("request", "SUBMIT_TO_DEPT", "old-id", "new-id", null, null);
+        ArgumentCaptor<MapSqlParameterSource> parameters = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(template).update(anyString(), parameters.capture());
+        assertEquals("PENDING_DOCUMENT_REVIEW", parameters.getValue().getValue("FROM_STATUS"));
+        assertEquals("PENDING_MARINE_DEPARTMENT_RESULT", parameters.getValue().getValue("TO_STATUS"));
+    }
+
+    @Test
+    void insertTransactionPreservesNullSourceStatus() {
+        when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("PENDING_MARINE_DEPARTMENT_RESULT"));
+        repository.insertDocumentTransaction("request", "SUBMIT_TO_DEPT", null, "new-id", null, null);
+        ArgumentCaptor<MapSqlParameterSource> parameters = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(template).update(anyString(), parameters.capture());
+        org.junit.jupiter.api.Assertions.assertNull(parameters.getValue().getValue("FROM_STATUS"));
+    }
+
+    @Test
+    void insertTransactionRejectsMissingOrBlankCode() {
+        when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of(), List.of(" "));
+        for (int i = 0; i < 2; i++) {
+            org.junit.jupiter.api.Assertions.assertThrows(com.seaman.exception.BusinessException.class,
+                    () -> repository.insertDocumentTransaction("request", "SUBMIT_TO_DEPT", null, "id", null, null));
+        }
+        org.mockito.Mockito.verify(template, org.mockito.Mockito.never())
+                .update(anyString(), any(MapSqlParameterSource.class));
+    }
+    @Test
+    void insertTransactionAcceptsAllStandardCodesWithUnchangedStatus() {
+        for (String code : List.of("PAYMENT_PENDING", "PENDING_DOCUMENT_REVIEW",
+                "PENDING_APPLICANT_CORRECTION", "PENDING_MARINE_DEPARTMENT_RESULT",
+                "PENDING_DEPARTMENT_DOCUMENT_PICKUP", "DELIVERING", "DELIVERED", "CANCELLED")) {
+            org.mockito.Mockito.reset(template);
+            when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                    .thenReturn(List.of(code));
+            repository.insertDocumentTransaction("request", "ACTION", "id", "id", null, null);
+            ArgumentCaptor<MapSqlParameterSource> parameters = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+            verify(template).update(anyString(), parameters.capture());
+            assertEquals(code, parameters.getValue().getValue("FROM_STATUS"));
+            assertEquals(code, parameters.getValue().getValue("TO_STATUS"));
+        }
+    }
+
+    @Test
+    void insertTransactionRejectsUnknownSourceAndTargetCodes() {
+        when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("CHECK_DOCS"));
+        for (String source : java.util.Arrays.asList(null, "old-id")) {
+            org.junit.jupiter.api.Assertions.assertThrows(com.seaman.exception.BusinessException.class,
+                    () -> repository.insertDocumentTransaction("request", "ACTION", source, "id", null, null));
+        }
+        org.mockito.Mockito.verify(template, org.mockito.Mockito.never())
+                .update(anyString(), any(MapSqlParameterSource.class));
+    }
+
+    @Test
+    void insertTransactionRejectsNullTarget() {
+        org.junit.jupiter.api.Assertions.assertThrows(com.seaman.exception.BusinessException.class,
+                () -> repository.insertDocumentTransaction("request", "ACTION", null, null, null, null));
+        org.mockito.Mockito.verifyNoInteractions(template);
+    }
 }

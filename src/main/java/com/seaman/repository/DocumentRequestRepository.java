@@ -13,11 +13,18 @@ import org.springframework.stereotype.Repository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Repository
 public class DocumentRequestRepository extends CommonRepository {
 
     private final Logger log = LoggerFactory.getLogger(this.getClass());
+
+    private static final Set<String> TRANSACTION_STATUS_CODES = Set.of(
+            "PAYMENT_PENDING", "PENDING_DOCUMENT_REVIEW", "PENDING_APPLICANT_CORRECTION",
+            "PENDING_MARINE_DEPARTMENT_RESULT", "PENDING_DEPARTMENT_DOCUMENT_PICKUP",
+            "DELIVERING", "DELIVERED", "CANCELLED"
+    );
 
     private static final String SELECT_DOCUMENT_REQUEST_SELECT =
             "SELECT dr.*, " +
@@ -636,6 +643,21 @@ public class DocumentRequestRepository extends CommonRepository {
         }
     }
 
+    private String resolveDocumentStatusCode(String statusId) {
+        if (statusId == null) {
+            return null;
+        }
+        List<String> codes = template.queryForList(
+                "SELECT document_status_code FROM m_document_status WHERE id = :STATUS_ID LIMIT 1",
+                new MapSqlParameterSource().addValue("STATUS_ID", statusId),
+                String.class
+        );
+        if (codes.isEmpty() || codes.get(0) == null || !TRANSACTION_STATUS_CODES.contains(codes.get(0))) {
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Can not resolve document status code.");
+        }
+        return codes.get(0);
+    }
+
     public int insertDocumentTransaction(
             String requestId,
             String action,
@@ -645,11 +667,14 @@ public class DocumentRequestRepository extends CommonRepository {
             String actionedBy
     ) {
         try {
+            if (toStatus == null) {
+                throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Target document status is required.");
+            }
             MapSqlParameterSource namedParameters = new MapSqlParameterSource()
                     .addValue("REQUEST_ID", requestId)
                     .addValue("ACTION", action)
-                    .addValue("FROM_STATUS", fromStatus)
-                    .addValue("TO_STATUS", toStatus)
+                    .addValue("FROM_STATUS", resolveDocumentStatusCode(fromStatus))
+                    .addValue("TO_STATUS", resolveDocumentStatusCode(toStatus))
                     .addValue("NOTE", note)
                     .addValue("ACTIONED_BY", actionedBy);
 
