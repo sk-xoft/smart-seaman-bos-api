@@ -3593,3 +3593,14 @@ HttpServletRequest httpServletRequest, @Valid @RequestBody GroupRoleRq request
 ## การตรวจสอบเอกสาร
 
 ตรวจจำนวน mapping ที่ไม่ถูก comment และความไม่ซ้ำของ method/path ด้วย static extraction ไม่ได้รัน integration test; method overload, event listener และ SQL ที่ประกอบแบบ dynamic อาจต้องตรวจเพิ่มจาก source link ก่อนใช้เป็น contract รับประกันพฤติกรรม
+
+
+## Transaction channel notes (2026-11-14)
+
+Apply ../mobile-api/migrations/004_document_transaction_channel_notes.sql before
+this API update. DocumentRequestRepository writes note_mobile (customer-facing
+Thai action messages) and note_web (original Web metadata, or action message when
+no metadata) alongside unchanged legacy note. Web responses retain note using
+COALESCE(note_web,note), including pickup/received dates and tracking metadata.
+Mobile Go returns only note_mobile through its existing timeline.note field.
+No automatic history backfill or frontend contract change.

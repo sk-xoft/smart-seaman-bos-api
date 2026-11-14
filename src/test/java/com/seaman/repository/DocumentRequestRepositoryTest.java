@@ -134,4 +134,18 @@ class DocumentRequestRepositoryTest {
                 () -> repository.insertDocumentTransaction("request", "ACTION", null, null, null, null));
         org.mockito.Mockito.verifyNoInteractions(template);
     }
+    @Test
+    void insertTransactionSeparatesMobileMessageFromWebMetadata() {
+        when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("DELIVERING"));
+        repository.insertDocumentTransaction("request", "RECORD_DELIVERY", "DELIVERING", "DELIVERING",
+                "trackingNo=ABC; shippedDate=2026-11-14", "admin");
+        ArgumentCaptor<MapSqlParameterSource> parameters = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(template).update(sql.capture(), parameters.capture());
+        assertTrue(sql.getValue().contains("note_mobile, note_web"));
+        assertEquals("เอกสารของท่านอยู่ระหว่างจัดส่ง", parameters.getValue().getValue("NOTE_MOBILE"));
+        assertEquals("trackingNo=ABC; shippedDate=2026-11-14", parameters.getValue().getValue("NOTE_WEB"));
+        assertEquals(parameters.getValue().getValue("NOTE_WEB"), parameters.getValue().getValue("NOTE"));
+    }
 }

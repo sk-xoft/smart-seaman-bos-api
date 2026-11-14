@@ -676,19 +676,36 @@ public class DocumentRequestRepository extends CommonRepository {
                     .addValue("FROM_STATUS", resolveDocumentStatusCode(fromStatus))
                     .addValue("TO_STATUS", resolveDocumentStatusCode(toStatus))
                     .addValue("NOTE", note)
+                    .addValue("NOTE_MOBILE", mobileTransactionNote(action))
+                    .addValue("NOTE_WEB", note == null ? mobileTransactionNote(action) : note)
                     .addValue("ACTIONED_BY", actionedBy);
 
             StringBuilder sql = new StringBuilder();
             sql.append("INSERT INTO m_document_transaction (");
-            sql.append("request_id, action, from_status, to_status, note, actioned_at, actioned_by");
+            sql.append("request_id, action, from_status, to_status, note, note_mobile, note_web, actioned_at, actioned_by");
             sql.append(") VALUES (");
-            sql.append(":REQUEST_ID, :ACTION, :FROM_STATUS, :TO_STATUS, :NOTE, NOW(), :ACTIONED_BY");
+            sql.append(":REQUEST_ID, :ACTION, :FROM_STATUS, :TO_STATUS, :NOTE, :NOTE_MOBILE, :NOTE_WEB, NOW(), :ACTIONED_BY");
             sql.append(")");
 
             return template.update(sql.toString(), namedParameters);
         } catch (Exception ex) {
             log.error("{}", ex.getMessage());
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
+        }
+    }
+
+    private String mobileTransactionNote(String action) {
+        if (action == null) return "";
+        switch (action) {
+            case "SEND_BACK": return "กรุณาแก้ไขเอกสารตามรายการที่เจ้าหน้าที่แจ้ง";
+            case "CHECK_DOCS":
+            case "SUBMIT_TO_DEPT": return "อยู่ระหว่างรอผลจากกรมเจ้าท่า";
+            case "RECORD_DEPT_RESULT": return "รอรับเอกสารจากกรมเจ้าท่า";
+            case "RECEIVE_FROM_DEPT": return "ได้รับเอกสารจากกรมเจ้าท่าแล้ว อยู่ระหว่างเตรียมจัดส่ง";
+            case "RECORD_DELIVERY": return "เอกสารของท่านอยู่ระหว่างจัดส่ง";
+            case "DELIVERY_COMPLETE": return "จัดส่งเอกสารสำเร็จแล้ว";
+            case "CANCEL": return "คำขอถูกยกเลิก";
+            default: return "";
         }
     }
 
@@ -699,7 +716,7 @@ public class DocumentRequestRepository extends CommonRepository {
 
             StringBuilder sql = new StringBuilder();
             sql.append("SELECT dt.action AS action, dt.from_status AS from_status, dt.to_status AS to_status, ");
-            sql.append("dt.note AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
+            sql.append("COALESCE(dt.note_web, dt.note) AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
             sql.append("au.USERNAME AS actioned_by_username, au.FIRST_NAME AS actioned_by_first_name, ");
             sql.append("au.LAST_NAME AS actioned_by_last_name, au.MOBILE_NUMBER AS actioned_by_mobile_number ");
             sql.append("FROM m_document_transaction dt ");
@@ -724,7 +741,7 @@ public class DocumentRequestRepository extends CommonRepository {
                     .addValue("REQUEST_ID", requestId);
 
             StringBuilder sql = new StringBuilder();
-            sql.append("SELECT dt.action AS action, dt.note AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
+            sql.append("SELECT dt.action AS action, COALESCE(dt.note_web, dt.note) AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
             sql.append("au.USERNAME AS actioned_by_username, au.FIRST_NAME AS actioned_by_first_name, ");
             sql.append("au.LAST_NAME AS actioned_by_last_name, au.MOBILE_NUMBER AS actioned_by_mobile_number ");
             sql.append("FROM m_document_transaction dt ");
@@ -749,7 +766,7 @@ public class DocumentRequestRepository extends CommonRepository {
                     .addValue("REQUEST_ID", requestId);
 
             StringBuilder sql = new StringBuilder();
-            sql.append("SELECT dt.action AS action, dt.note AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
+            sql.append("SELECT dt.action AS action, COALESCE(dt.note_web, dt.note) AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
             sql.append("au.USERNAME AS actioned_by_username, au.FIRST_NAME AS actioned_by_first_name, ");
             sql.append("au.LAST_NAME AS actioned_by_last_name, au.MOBILE_NUMBER AS actioned_by_mobile_number ");
             sql.append("FROM m_document_transaction dt ");
@@ -829,7 +846,7 @@ public class DocumentRequestRepository extends CommonRepository {
                     .addValue("REQUEST_ID", requestId);
 
             StringBuilder sql = new StringBuilder();
-            sql.append("SELECT dt.action AS action, dt.note AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
+            sql.append("SELECT dt.action AS action, COALESCE(dt.note_web, dt.note) AS note, dt.actioned_at AS actioned_at, dt.actioned_by AS actioned_by, ");
             sql.append("au.USERNAME AS actioned_by_username, au.FIRST_NAME AS actioned_by_first_name, ");
             sql.append("au.LAST_NAME AS actioned_by_last_name, au.MOBILE_NUMBER AS actioned_by_mobile_number ");
             sql.append("FROM m_document_transaction dt ");
