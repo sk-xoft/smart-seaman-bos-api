@@ -77,6 +77,9 @@ class DocumentRequestRepositoryTest {
         verify(template).update(anyString(), parameters.capture());
         assertEquals("PENDING_DOCUMENT_REVIEW", parameters.getValue().getValue("FROM_STATUS"));
         assertEquals("PENDING_MARINE_DEPARTMENT_RESULT", parameters.getValue().getValue("TO_STATUS"));
+        assertEquals("ส่งคำขอไปยังกรมเจ้าท่าแล้ว", parameters.getValue().getValue("NOTE"));
+        assertEquals("ส่งคำขอไปยังกรมเจ้าท่าแล้ว", parameters.getValue().getValue("NOTE_WEB"));
+        assertEquals("อยู่ระหว่างรอผลจากกรมเจ้าท่า", parameters.getValue().getValue("NOTE_MOBILE"));
     }
 
     @Test
@@ -147,5 +150,27 @@ class DocumentRequestRepositoryTest {
         assertEquals("เอกสารของท่านอยู่ระหว่างจัดส่ง", parameters.getValue().getValue("NOTE_MOBILE"));
         assertEquals("trackingNo=ABC; shippedDate=2026-11-14", parameters.getValue().getValue("NOTE_WEB"));
         assertEquals(parameters.getValue().getValue("NOTE_WEB"), parameters.getValue().getValue("NOTE"));
+    }
+    @Test
+    void submitTransactionPreservesExplicitWebNote() {
+        when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("PENDING_MARINE_DEPARTMENT_RESULT"));
+        repository.insertDocumentTransaction("request", "SUBMIT_TO_DEPT", null, "status-id", "เลขรับเรื่อง ABC", "admin");
+        ArgumentCaptor<MapSqlParameterSource> parameters = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(template).update(anyString(), parameters.capture());
+        assertEquals("เลขรับเรื่อง ABC", parameters.getValue().getValue("NOTE"));
+        assertEquals("เลขรับเรื่อง ABC", parameters.getValue().getValue("NOTE_WEB"));
+        assertEquals("อยู่ระหว่างรอผลจากกรมเจ้าท่า", parameters.getValue().getValue("NOTE_MOBILE"));
+    }
+
+    @Test
+    void submitTransactionDefaultsBlankNote() {
+        when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("PENDING_MARINE_DEPARTMENT_RESULT"));
+        repository.insertDocumentTransaction("request", "SUBMIT_TO_DEPT", null, "status-id", "  ", "admin");
+        ArgumentCaptor<MapSqlParameterSource> parameters = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(template).update(anyString(), parameters.capture());
+        assertEquals("ส่งคำขอไปยังกรมเจ้าท่าแล้ว", parameters.getValue().getValue("NOTE"));
+        assertEquals("ส่งคำขอไปยังกรมเจ้าท่าแล้ว", parameters.getValue().getValue("NOTE_WEB"));
     }
 }

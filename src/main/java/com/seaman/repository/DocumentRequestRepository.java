@@ -670,6 +670,10 @@ public class DocumentRequestRepository extends CommonRepository {
             if (toStatus == null) {
                 throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Target document status is required.");
             }
+            // Submission callers may omit a note; still record a meaningful audit/Web message.
+            if ("SUBMIT_TO_DEPT".equals(action) && (note == null || note.trim().isEmpty())) {
+                note = "ส่งคำขอไปยังกรมเจ้าท่าแล้ว";
+            }
             MapSqlParameterSource namedParameters = new MapSqlParameterSource()
                     .addValue("REQUEST_ID", requestId)
                     .addValue("ACTION", action)

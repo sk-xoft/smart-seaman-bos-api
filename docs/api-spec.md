@@ -3604,3 +3604,11 @@ no metadata) alongside unchanged legacy note. Web responses retain note using
 COALESCE(note_web,note), including pickup/received dates and tracking metadata.
 Mobile Go returns only note_mobile through its existing timeline.note field.
 No automatic history backfill or frontend contract change.
+
+
+### SUBMIT_TO_DEPT notes
+
+For new SUBMIT_TO_DEPT transactions, omitted/blank notes default to
+`ส่งคำขอไปยังกรมเจ้าท่าแล้ว` in both note and note_web. An explicit note is
+preserved in both fields. note_mobile remains `อยู่ระหว่างรอผลจากกรมเจ้าท่า`.
+Existing transactions are unchanged; apply migration 004 before deploying.
