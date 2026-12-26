@@ -45,6 +45,12 @@ Follow the existing Spring style: four-space indentation, package names in lower
 
 The project uses `spring-boot-starter-test` with JUnit through Maven. Add tests under `src/test/java/com/seaman/...` using names ending in `Test` or `Tests`. For controller behavior, prefer focused Spring MVC tests where possible; for service logic, use unit tests with mocked repositories. Run `./mvnw test` before submitting changes.
 
+## Git Command Logging
+
+For every Git command you run in this repository, append one line to `git-logs/<branch>.log` at the repository root. Create the directory and file as needed. Use the branch active when the command starts, including for `git switch` and `git checkout`. Read the worktree's Git HEAD to identify the branch. Encode `%` as `%25` and `/` as `%2F` in filenames. For example, use `develop.log` or `fix%2Fdelivery-transaction.log`. For a detached HEAD, use `detached-<short-sha>.log`.
+
+Record the timestamp with time zone, command with sensitive arguments redacted, and exit code, including failures. Never log command output, credentials, tokens, or personal data. Keep logs local and append without truncating earlier entries.
+
 ## Commit & Pull Request Guidelines
 
 Git history currently contains only the initial commit, so use clear imperative commit messages such as `Add voucher validation` or `Fix login status check`. Pull requests should include a concise summary, affected endpoints or modules, test results, and linked issue or ticket when available. Include screenshots or request/response examples for API behavior changes.

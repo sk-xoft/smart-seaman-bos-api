@@ -33,6 +33,7 @@ build/
 .vscode/
 
 # Local secrets and environment overrides
+/git-logs/*.log
 .env
 .env.*
 /src/main/resources/application-local.properties
