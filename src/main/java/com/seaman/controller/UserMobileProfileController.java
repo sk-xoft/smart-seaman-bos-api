@@ -14,7 +14,7 @@ import com.seaman.service.UserMobileService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Base64;
 import static org.springframework.http.ResponseEntity.ok;
 

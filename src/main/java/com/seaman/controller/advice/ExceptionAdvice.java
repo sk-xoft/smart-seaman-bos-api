@@ -71,7 +71,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
         return this.handleExceptionResponse(code, message, ex.getStatus(), ex.getData());
     }
 
-    private ResponseEntity<Object> handleExceptionResponse(String errorCode, String errorMessage, HttpStatus status, Object data) {
+    private ResponseEntity<Object> handleExceptionResponse(String errorCode, String errorMessage, HttpStatusCode status, Object data) {
         ExceptionResponse response = new ExceptionResponse();
         response.setCode(errorCode);
         response.setDescription(errorMessage);
@@ -82,7 +82,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleHttpRequestMethodNotSupported(HttpRequestMethodNotSupportedException ex, HttpHeaders headers, HttpStatus status, WebRequest request) {
+    protected ResponseEntity<Object> handleHttpRequestMethodNotSupported(HttpRequestMethodNotSupportedException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         pageNotFoundLogger.warn(ex.getMessage());
         Set<HttpMethod> supportedMethods = ex.getSupportedHttpMethods();
         if (!CollectionUtils.isEmpty(supportedMethods)) {
@@ -96,7 +96,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleMissingServletRequestParameter(MissingServletRequestParameterException ex, HttpHeaders headers, HttpStatus status, WebRequest request) {
+    protected ResponseEntity<Object> handleMissingServletRequestParameter(MissingServletRequestParameterException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 
         String code = AppStatus.ATTRIBUTE_IS_REQUIRE;
         String message = messageCodeService.getMessageDescription(code, AppSys.LANG_TH);
@@ -106,7 +106,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
 
 
     @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatus status, WebRequest request){
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request){
         String code = AppStatus.ATTRIBUTE_IS_REQUIRE;
         String message = messageCodeService.getMessageDescription(code, request.getHeader(AppSys.LANGUAGE));
 

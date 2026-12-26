@@ -1,7 +1,7 @@
 package com.seaman.model.request;
 
 import lombok.Data;
-import javax.validation.constraints.*;
+import jakarta.validation.constraints.*;
 
 @Data
 public class ConfigurationRequest {
