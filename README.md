@@ -49,7 +49,7 @@ openssl rand -base64 32
 
 ## Build & Run with Docker
 
-Docker ใช้ JDK 25 และ Maven Wrapper เพื่อรันเทสต์และสร้าง JAR ภายในขั้นตอน build จากนั้นคัดลอก JAR ไปยัง image ที่ใช้ JRE 25 เครื่องที่ build ต้องเปิดใช้ Docker BuildKit และไม่จำเป็นต้องติดตั้ง Java หรือ Maven
+Docker ใช้ JDK 25 และ Maven Wrapper เพื่อรันเทสต์และสร้าง JAR ภายในขั้นตอน build จากนั้นคัดลอก JAR ไปยัง image ที่ใช้ JRE 25 เครื่องที่ build ไม่จำเป็นต้องเปิด BuildKit หรือติดตั้ง Java และ Maven
 
 ### 1. Build Docker Image
 

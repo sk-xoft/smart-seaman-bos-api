@@ -4,7 +4,7 @@ WORKDIR /build
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY src/ src/
-RUN --mount=type=cache,target=/root/.m2 sh ./mvnw -B -ntp clean package
+RUN sh ./mvnw -B -ntp clean package
 
 FROM eclipse-temurin:25-jre
 ENV TZ=Asia/Bangkok
