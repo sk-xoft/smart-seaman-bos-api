@@ -3,6 +3,7 @@ package com.seaman.constant;
 public class AppSys {
 
     // Global
+    public static final String SYSTEM_ACTION_UUID = "00000000-0000-0000-0000-000000000000";
     public static final String APPLICATION_NAME = "smart-seaman-bos-api";
     public static final String APPLICATION_DESC = "Smart Seaman BOS API.";
     public static final String APPLICATION_VERSION = "V 0.1";

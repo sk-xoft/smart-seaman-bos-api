@@ -1,6 +1,7 @@
 package com.seaman.service;
 
 import com.amazonaws.services.s3.AmazonS3;
+import com.seaman.exception.BusinessException;
 import com.seaman.model.response.DocumentRenewalDetailResponse;
 import com.seaman.repository.DocumentRenewalRepository;
 import com.seaman.repository.DocumentRequestRepository;
@@ -19,9 +20,13 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static com.seaman.constant.AppSys.NOTI_TYPE_DOCUMENT_RENEWAL_DELIVERED;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -192,6 +197,12 @@ class DocumentRenewalDetailServiceTest {
                 "delivered-status-id"
         )).thenReturn(1);
 
+        when(documentRequestRepository.findDocumentStatusIdByCode("DELIVERING")).thenReturn("delivering-status-id");
+        when(documentRequestRepository.insertDocumentTransaction(
+                requestId, "DELIVERED", "delivering-status-id", "delivered-status-id",
+                "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
+        )).thenReturn(1);
+
         service.tracking(requestNo);
 
         verify(documentRequestRepository).markDocumentRequestDeliveredIfDelivering(
@@ -199,6 +210,10 @@ class DocumentRenewalDetailServiceTest {
                 "delivered-status-id"
         );
         verify(documentRequestRepository).markDeliveryDeliveredByRequestNo(requestNo);
+        verify(documentRequestRepository).insertDocumentTransaction(
+                requestId, "DELIVERED", "delivering-status-id", "delivered-status-id",
+                "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
+        );
         verify(sendNotificationService).sendNotification(
                 "mobile-user-uuid",
                 NOTI_TYPE_DOCUMENT_RENEWAL_DELIVERED,
@@ -207,6 +222,35 @@ class DocumentRenewalDetailServiceTest {
                 "Smart Seaman",
                 "ED363095983TH"
         );
+    }
+
+    @Test
+    void recordsSuccessfulDeliveryWithoutMobileUser() {
+        when(documentRequestRepository.findDocumentStatusIdByCode("DELIVERED")).thenReturn("new-id");
+        when(documentRequestRepository.findDocumentStatusIdByCode("DELIVERING")).thenReturn("old-id");
+        when(documentRequestRepository.markDocumentRequestDeliveredIfDelivering("req", "new-id")).thenReturn(1);
+        when(repository.findByRequestNo("req")).thenReturn(Map.of("id", "request-id"));
+        when(documentRequestRepository.insertDocumentTransaction(
+                "request-id", "DELIVERED", "old-id", "new-id", "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
+        )).thenReturn(1);
+
+        assertTrue(service.markDeliveredIfSuccessful("req", Map.of("events", List.of(Map.of("status", "นำจ่ายสำเร็จ")))));
+
+        verifyNoInteractions(sendNotificationService);
+    }
+
+    @Test
+    void missingHistoryInsertFailsBeforeNotification() {
+        when(documentRequestRepository.findDocumentStatusIdByCode("DELIVERED")).thenReturn("new-id");
+        when(documentRequestRepository.findDocumentStatusIdByCode("DELIVERING")).thenReturn("old-id");
+        when(documentRequestRepository.markDocumentRequestDeliveredIfDelivering("req", "new-id")).thenReturn(1);
+        when(repository.findByRequestNo("req")).thenReturn(Map.of("id", "request-id", "mobile_user_uuid", "user"));
+
+        assertThrows(BusinessException.class, () -> service.markDeliveredIfSuccessful(
+                "req", Map.of("events", List.of(Map.of("statusCode", "501")))
+        ));
+
+        verifyNoInteractions(sendNotificationService);
     }
 
     @Test
@@ -234,6 +278,7 @@ class DocumentRenewalDetailServiceTest {
                 "delivered-status-id"
         );
         verify(documentRequestRepository, never()).markDeliveryDeliveredByRequestNo(requestNo);
+        verify(documentRequestRepository, never()).insertDocumentTransaction(any(), any(), any(), any(), any(), any());
         verify(sendNotificationService, never()).sendNotification(
                 "mobile-user-uuid",
                 NOTI_TYPE_DOCUMENT_RENEWAL_DELIVERED,
@@ -260,6 +305,7 @@ class DocumentRenewalDetailServiceTest {
         service.markDeliveredIfSuccessful(requestNo, deliveredResult);
 
         verify(documentRequestRepository, never()).markDeliveryDeliveredByRequestNo(requestNo);
+        verify(documentRequestRepository, never()).insertDocumentTransaction(any(), any(), any(), any(), any(), any());
         verify(sendNotificationService, never()).sendNotification(
                 "mobile-user-uuid",
                 NOTI_TYPE_DOCUMENT_RENEWAL_DELIVERED,

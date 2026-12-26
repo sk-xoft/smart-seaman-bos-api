@@ -177,10 +177,22 @@ public class DocumentRenewalDetailService {
         }
 
         documentRequestRepository.markDeliveryDeliveredByRequestNo(requestNo);
-        log.info("Document renewal request {} marked DELIVERED from Thailand Post tracking", requestNo);
 
         Map<String, Object> request = repository.findByRequestNo(requestNo);
-        String mobileUserUuid = request == null ? null : str(request, "mobile_user_uuid");
+        String requestId = request == null ? null : str(request, "id");
+        String deliveringStatusId = documentRequestRepository.findDocumentStatusIdByCode("DELIVERING");
+        if (requestId == null || deliveringStatusId == null) {
+            throw new BusinessException(AppStatus.DATA_NOT_FOUND, "Missing request or DELIVERING status for delivery history.");
+        }
+        int inserted = documentRequestRepository.insertDocumentTransaction(
+                requestId, "DELIVERED", deliveringStatusId, deliveredStatusId, "จัดส่งสำเร็จ", AppSys.SYSTEM_ACTION_UUID
+        );
+        if (inserted != 1) {
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Could not record delivery history.");
+        }
+        log.info("Document renewal request {} marked DELIVERED from Thailand Post tracking", requestNo);
+
+        String mobileUserUuid = str(request, "mobile_user_uuid");
         if (mobileUserUuid == null || mobileUserUuid.trim().isEmpty()) {
             log.warn("Document renewal delivery notification skipped for request {} because mobile user UUID was not found",
                     requestNo);

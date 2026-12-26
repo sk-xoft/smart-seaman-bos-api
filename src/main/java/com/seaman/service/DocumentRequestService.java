@@ -53,7 +53,6 @@ import java.util.UUID;
 public class DocumentRequestService {
 
     private final Logger log = LoggerFactory.getLogger(this.getClass());
-    private static final String SYSTEM_ACTION_UUID = "00000000-0000-0000-0000-000000000000";
     private static final long MAX_ATTACHMENT_FILE_SIZE = 10L * 1024 * 1024;
     private static final int MAX_NOTIFICATION_BODY_LENGTH = 1500;
     private static final Set<String> ALLOWED_ATTACHMENT_MIME_TYPES =
@@ -1082,7 +1081,7 @@ public class DocumentRequestService {
     private String resolveActionedByOrSystem() {
         String actionedBy = resolveActionedBy();
         if (actionedBy == null || actionedBy.trim().isEmpty()) {
-            return SYSTEM_ACTION_UUID;
+            return AppSys.SYSTEM_ACTION_UUID;
         }
         return actionedBy;
     }
