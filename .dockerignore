@@ -1,0 +1,11 @@
+**
+!.mvn/
+!.mvn/wrapper/
+!.mvn/wrapper/**
+!mvnw
+!pom.xml
+!src/
+!src/**
+**/.env*
+**/*firebase*.json
+**/*service-account*.json

@@ -1,26 +1,17 @@
-# Use official base image of Java Runtim
-FROM eclipse-temurin:25-jre
-
-RUN apt-get update
-
-RUN mkdir -p /apps-logs-service/smart-seaman-bos-api/logs
+FROM eclipse-temurin:25-jdk AS builder
 ENV TZ=Asia/Bangkok
-RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
-#CMD ["java", "-Xms512m", "-Xmx512m", "-jar", "/app.jar"]
-#COPY target/*.jar /app.jar
+WORKDIR /build
+COPY .mvn/ .mvn/
+COPY mvnw pom.xml ./
+COPY src/ src/
+RUN --mount=type=cache,target=/root/.m2 sh ./mvnw -B -ntp clean package
 
-# Set volume point to /tmp
+FROM eclipse-temurin:25-jre
+ENV TZ=Asia/Bangkok
+RUN mkdir -p /apps-logs-service/smart-seaman-bos-api/logs \
+    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
+    && echo "$TZ" > /etc/timezone
+COPY --from=builder /build/target/*.jar /app.jar
 VOLUME /tmp
-
-# Make port 8080 available to the world outside container
 EXPOSE 8080
-
-# Set application's JAR file
-ARG JAR_FILE=target/*.jar
-
-# Add the application's JAR file to the container
-ADD ${JAR_FILE} app.jar
-
-# Run the JAR file
 ENTRYPOINT ["java", "-jar", "/app.jar"]
-# ENTRYPOINT ["java", "-Xms512m", "-Xmx512m", "-jar", "/app.jar"]

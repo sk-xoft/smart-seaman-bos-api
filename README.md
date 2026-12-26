@@ -49,30 +49,17 @@ openssl rand -base64 32
 
 ## Build & Run with Docker
 
-### 1. Build JAR
+Docker ใช้ JDK 25 และ Maven Wrapper เพื่อรันเทสต์และสร้าง JAR ภายในขั้นตอน build จากนั้นคัดลอก JAR ไปยัง image ที่ใช้ JRE 25 เครื่องที่ build ต้องเปิดใช้ Docker BuildKit และไม่จำเป็นต้องติดตั้ง Java หรือ Maven
 
-```bash
-./mvnw clean package -DskipTests
-```
-
-### 2. Build Docker Image
+### 1. Build Docker Image
 
 ```bash
 docker build -t smart-seaman/smart-seaman-bos-api:latest .
 ```
 
-### 3. Run Container
+### 2. Run Docker with configuration
 
-```bash
-
-mvn clean package -DskipTests && docker build -t smart-seaman/smart-seaman-bos-api:1.0.0 .
-
-
-```
-
-### Run Docker with configuration
-
-#### Docker build on local
+#### Docker run on local
 
 ```bash
 
@@ -81,11 +68,11 @@ docker run --name smart-seaman-bos-api -d \
   -v /Users/sarunyook/workspaces/xoftspace/smart-seaman/source_code/config/bos-api/prod/smart-seaman-firebase.json:/app/firebase.json \
   -e FCM_CREDENTIAL_FILE=/app/firebase.json \
   -it -p 20000:8080/tcp \
-  xoftspace/smart-seaman-bos-api:1.0.0
+  smart-seaman/smart-seaman-bos-api:latest
 
 ```
   
-#### Docker buidl on non-prod
+#### Docker run on non-prod
 
 ```bash
 
@@ -95,11 +82,11 @@ docker run --name smart-seaman-bos-api-1.0.0 -d \
   -v /home/ssmuser/apps-logs-service/smart-seaman-bos-api/logs:/apps-logs-service/smart-seaman-bos-api/logs \
   -e FCM_CREDENTIAL_FILE=/app/firebase.json \
   -it -p 20000:8080/tcp \
-  smart-seaman/smart-seaman-bos-api:1.0.0
+  smart-seaman/smart-seaman-bos-api:latest
 
 ```
 
-#### Docker build on prod
+#### Docker run on prod
 ```bash
 
 docker run --name smart-seaman-bos-api-1.0.0 -d \
@@ -108,7 +95,7 @@ docker run --name smart-seaman-bos-api-1.0.0 -d \
   -v /home/ssmuser/apps-logs-service/smart-seaman-bos-api/logs:/apps-logs-service/smart-seaman-bos-api/logs \
   -e FCM_CREDENTIAL_FILE=/app/firebase.json \
   -it -p 20000:8080/tcp \
-  smart-seaman/smart-seaman-bos-api:1.0.0
+  smart-seaman/smart-seaman-bos-api:latest
 
 ```
 
