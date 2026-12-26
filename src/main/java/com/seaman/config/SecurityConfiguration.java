@@ -7,10 +7,10 @@ import com.seaman.service.MessageCodeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter;
+import org.springframework.security.config.annotation.web.SecurityFilterChain;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,7 +25,7 @@ import java.util.List;
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
-public class SecurityConfiguration extends WebSecurityConfigurerAdapter {
+public class SecurityConfiguration {
 
     private final JwtTokenService jwtTokenService;
     private final MessageCodeService messageCodeService;
@@ -61,9 +61,8 @@ public class SecurityConfiguration extends WebSecurityConfigurerAdapter {
             "/v1/send-noti/news"
     };
 
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.cors(config -> {
                     CorsConfiguration cors = new CorsConfiguration();
                     cors.setAllowCredentials(true);
@@ -87,30 +86,21 @@ public class SecurityConfiguration extends WebSecurityConfigurerAdapter {
                     source.registerCorsConfiguration("/**", cors);
 
                     config.configurationSource(source);
-                }).csrf().disable()
-                .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-                .and().authorizeRequests().antMatchers(PUBLIC).permitAll()
-                .anyRequest().authenticated()
-                .and().apply(new TokenFilterConfiguerer(jwtTokenService, messageCodeService));
+                })
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(PUBLIC).permitAll()
+                        .anyRequest().authenticated())
+                .apply(new TokenFilterConfiguerer(jwtTokenService, messageCodeService));
 
-        // Handle Exception.
-        http.exceptionHandling().authenticationEntryPoint(authenticationEntryPoint());
+        http.exceptionHandling(exception -> exception.authenticationEntryPoint(authenticationEntryPoint()));
 
-        http
-                .headers()
+        http.headers(headers -> headers
                 .addHeaderWriter(new StaticHeadersWriter("X-Frame-Options", "SAMEORIGIN"))
                 .addHeaderWriter(new StaticHeadersWriter("X-Content-Security-Policy", "script-src 'self'"))
-                .addHeaderWriter(new StaticHeadersWriter("Strict-Transport-Security", "max-age=31536000 ; includeSubDomains"));
-    }
-
-    @Override
-    protected void configure(AuthenticationManagerBuilder auth) throws Exception {
-        /**
-        auth.inMemoryAuthentication()
-                .withUser("smartseaman")
-                .password(passwordEncoder().encode("P@55w0rd"))
-                .authorities("ADMIN");
-         */
+                .addHeaderWriter(new StaticHeadersWriter("Strict-Transport-Security", "max-age=31536000 ; includeSubDomains")));
+        return http.build();
     }
 
     @Bean

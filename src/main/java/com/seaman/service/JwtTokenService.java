@@ -38,14 +38,14 @@ public class JwtTokenService {
 
     //for retrieving any information from token we will need the secret key
     private Claims getAllClaimsFromToken(String token) {
-        return Jwts.parser().setSigningKey(jwtSecretKey).parseClaimsJws(token).getBody();
+        return Jwts.parser().verifyWith(jwtSecretKey).build().parseSignedClaims(token).getPayload();
     }
 
     public boolean verifyToken(String token) {
         boolean verifySuccess = false;
 
         try {
-            Jwts.parser().setSigningKey(jwtSecretKey).parseClaimsJws(token);
+            Jwts.parser().verifyWith(jwtSecretKey).build().parseSignedClaims(token);
             verifySuccess = true;
         } catch (SignatureException | MalformedJwtException | UnsupportedJwtException | IllegalArgumentException ex) {
            // throw new BusinessException("WA00014", ex.getMessage());
@@ -87,11 +87,11 @@ public class JwtTokenService {
     //   compaction of the JWT to a URL-safe string
     private String doGenerateToken(Map<String, Object> claims, String subject) {
 
-        return Jwts.builder().setClaims(claims)
-                .setSubject(subject)
-                .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() +  (30 * 60 * 60) * 1000)) // this must set up configuration.
-                .signWith(SignatureAlgorithm.HS256, jwtSecretKey)
+        return Jwts.builder().claims(claims)
+                .subject(subject)
+                .issuedAt(new Date(System.currentTimeMillis()))
+                .expiration(new Date(System.currentTimeMillis() +  (30 * 60 * 60) * 1000)) // this must set up configuration.
+                .signWith(jwtSecretKey, Jwts.SIG.HS256)
                 .compact();
     }
 

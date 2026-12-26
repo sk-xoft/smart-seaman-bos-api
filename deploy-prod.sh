@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-APP_NAME="${APP_NAME:-smart-seaman-boi-api}"
+APP_NAME="${APP_NAME:-smart-seaman-bos-api}"
 IMAGE_NAME="${IMAGE_NAME:-smart-seaman-bos-api:latest}"
 HOST_PORT="${HOST_PORT:-20000}"
 CONTAINER_PORT="${CONTAINER_PORT:-8080}"
