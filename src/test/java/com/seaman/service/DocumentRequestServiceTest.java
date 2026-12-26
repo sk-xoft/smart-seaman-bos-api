@@ -2,6 +2,7 @@ package com.seaman.service;
 
 import com.amazonaws.services.s3.AmazonS3;
 import com.seaman.constant.AppSys;
+import com.seaman.exception.BusinessException;
 import com.seaman.model.request.DocumentDeptResultSaveRequest;
 import com.seaman.model.request.DocumentInspectionItemRequest;
 import com.seaman.model.request.DocumentInspectionSaveRequest;
@@ -13,6 +14,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -27,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -72,6 +77,23 @@ class DocumentRequestServiceTest {
         }
         TransactionSynchronizationManager.setActualTransactionActive(false);
         SecurityContextHolder.clearContext();
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  ", "\t"})
+    void rejectsEntireInspectionWhenAnyCheckResultIsBlank(String result) {
+        DocumentInspectionSaveRequest request = inspectionRequest(1, "pass", "");
+        DocumentInspectionItemRequest second = new DocumentInspectionItemRequest();
+        second.setSortOrder(2);
+        second.setCheckResult(result);
+        request.setInspections(List.of(request.getInspections().get(0), second));
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.saveDocumentRequestInspection(request));
+
+        assertEquals("{checkResult} is required.", error.getMessage());
+        verify(documentRequestRepository, never()).updateInspectionResults(anyString(), anyList());
     }
 
     @Test

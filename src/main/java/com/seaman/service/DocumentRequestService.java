@@ -264,12 +264,12 @@ public class DocumentRequestService {
                 throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Please provide inspection list.");
             }
 
+            List<DocumentInspectionItemRequest> normalizedInspections = normalizeInspections(inspections);
             Map<String, Object> requestSummary = resolveRequestSummary(requestNo);
             if (requestSummary == null) {
                 throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Document request not found.");
             }
 
-            List<DocumentInspectionItemRequest> normalizedInspections = normalizeInspections(inspections);
             List<DocumentAttachment> previousInspections =
                     documentRequestRepository.findDetailItemsByRequestNo(requestNo);
             boolean inspectionChanged = hasInspectionChanged(previousInspections, normalizedInspections);
@@ -809,7 +809,10 @@ public class DocumentRequestService {
             }
 
             String checkResult = item.getCheckResult() == null ? "" : item.getCheckResult().trim().toLowerCase(Locale.ROOT);
-            if (!checkResult.isEmpty() && !"pass".equals(checkResult) && !"fix".equals(checkResult)) {
+            if (checkResult.isBlank()) {
+                throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "{checkResult} is required.");
+            }
+            if (!"pass".equals(checkResult) && !"fix".equals(checkResult)) {
                 throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "{checkResult} supports only pass/fix.");
             }
 
