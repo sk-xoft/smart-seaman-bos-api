@@ -101,5 +101,6 @@ public class Routes {
     public static final String UPDATE_GROUP = "/group/update";
     public static final String DELETE_GROUP = "/group/delete";
     public static final String DOCUMENT_RENEWAL_DETAIL = "/document-renewals/{requestNo}";
+    public static final String DOCUMENT_RENEWAL_TRACKING_RUN = "/document-renewals/tracking/run";
     public static final String DOCUMENT_RENEWAL_TRACKING = "/document-renewals/{requestNo}/tracking";
 }
