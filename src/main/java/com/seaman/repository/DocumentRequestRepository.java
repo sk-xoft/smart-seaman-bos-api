@@ -13,15 +13,25 @@ import org.springframework.stereotype.Repository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Repository
 public class DocumentRequestRepository extends CommonRepository {
 
     private final Logger log = LoggerFactory.getLogger(this.getClass());
 
+    private static final Set<String> TRANSACTION_STATUS_CODES = Set.of(
+            "PAYMENT_PENDING", "PENDING_DOCUMENT_REVIEW", "PENDING_APPLICANT_CORRECTION",
+            "PENDING_MARINE_DEPARTMENT_RESULT", "PENDING_DEPARTMENT_DOCUMENT_PICKUP",
+            "DELIVERING", "DELIVERED", "CANCELLED"
+    );
+
     private static final String SELECT_DOCUMENT_REQUEST_SELECT =
             "SELECT dr.*, " +
             "dr.document_status_id AS document_status_id, " +
+            "(SELECT MAX(dt.actioned_at) FROM m_document_transaction dt " +
+            " WHERE dt.request_id COLLATE utf8mb4_unicode_ci = dr.id COLLATE utf8mb4_unicode_ci " +
+            " AND dt.action = 'CANCEL') AS cancelled_at, " +
             "ds.name_th AS document_status_name_th, " +
             "ds.name_en AS document_status_name_en, " +
             "CONCAT(COALESCE(ds.name_th, ''), ' / ', COALESCE(ds.name_en, '')) AS document_status_display_name, " +
@@ -73,7 +83,11 @@ public class DocumentRequestRepository extends CommonRepository {
             sql.append(SELECT_DOCUMENT_REQUEST_FROM);
 
             appendFilters(sql, namedParameters, status, smartSeamanId, firstName, requestNo);
-            sql.append(" ORDER BY dr.submitted_at DESC, dr.created_at DESC LIMIT :START, :ROW");
+            if ("ยกเลิก".equals(status)) {
+                sql.append(" ORDER BY cancelled_at DESC, dr.submitted_at DESC, dr.created_at DESC LIMIT :START, :ROW");
+            } else {
+                sql.append(" ORDER BY dr.submitted_at DESC, dr.created_at DESC LIMIT :START, :ROW");
+            }
 
             return template.queryForList(sql.toString(), namedParameters);
         } catch (Exception ex) {
@@ -243,6 +257,8 @@ public class DocumentRequestRepository extends CommonRepository {
 
             StringBuilder sql = new StringBuilder();
             sql.append("SELECT dr.request_no AS request_no, dr.mobile_user_uuid AS mobile_user_uuid, ");
+            sql.append("dri.id AS request_item_id, ");
+            sql.append("dri.document_master_request_item_code AS document_master_request_item_code, ");
             sql.append("mri.document_master_items_name AS document_name, ");
             sql.append("dsr.sort_order AS sort_order ");
             sql.append("FROM m_document_request dr ");
@@ -253,7 +269,7 @@ public class DocumentRequestRepository extends CommonRepository {
             sql.append("LEFT JOIN m_document_master_request_item mri ");
             sql.append("ON mri.document_master_items_code COLLATE utf8mb4_unicode_ci = dsr.document_master_request_item_code COLLATE utf8mb4_unicode_ci ");
             sql.append("AND mri.is_active = 'YES' ");
-            sql.append("LEFT JOIN m_document_request_items dri ");
+            sql.append("JOIN m_document_request_items dri ");
             sql.append("ON dri.request_no COLLATE utf8mb4_unicode_ci = dr.request_no COLLATE utf8mb4_unicode_ci ");
             sql.append("AND dri.document_master_request_item_code COLLATE utf8mb4_unicode_ci = dsr.document_master_request_item_code COLLATE utf8mb4_unicode_ci ");
             sql.append("WHERE dr.request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci ");
@@ -269,37 +285,37 @@ public class DocumentRequestRepository extends CommonRepository {
         }
     }
 
-    public int upsertRequestItemFile(String requestNo, String documentName, Integer sortOrder, String filePath) {
+    public int upsertRequestItemFile(String requestItemId,
+                                     String documentMasterRequestItemCode,
+                                     Integer sortOrder,
+                                     String filePath,
+                                     String originalFileName,
+                                     String mimeType,
+                                     long fileSize) {
         try {
-            MapSqlParameterSource updateParams = new MapSqlParameterSource()
-                    .addValue("REQUEST_NO", requestNo)
-                    .addValue("DOCUMENT_NAME", documentName)
-                    .addValue("FILE_PATH", filePath);
+            MapSqlParameterSource namedParameters = new MapSqlParameterSource()
+                    .addValue("REQUEST_ITEM_ID", requestItemId)
+                    .addValue("DOCUMENT_MASTER_REQUEST_ITEM_CODE", documentMasterRequestItemCode)
+                    .addValue("SORT_ORDER", sortOrder)
+                    .addValue("FILE_PATH", filePath)
+                    .addValue("ORIGINAL_FILE_NAME", originalFileName)
+                    .addValue("MIME_TYPE", mimeType)
+                    .addValue("FILE_SIZE", fileSize);
 
-            StringBuilder updateSql = new StringBuilder();
-            updateSql.append("UPDATE m_document_request_items ");
-            updateSql.append("SET file_uploaded = 1, file_path = :FILE_PATH, file_uploaded_at = NOW(), is_updated = 1, updated_at = NOW() ");
-            updateSql.append("WHERE request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci ");
-            updateSql.append("AND document_name COLLATE utf8mb4_unicode_ci = :DOCUMENT_NAME COLLATE utf8mb4_unicode_ci");
+            StringBuilder sql = new StringBuilder();
+            sql.append("INSERT INTO m_document_request_item_files (");
+            sql.append("request_item_id, document_master_request_item_code, document_type, slot_code, sort_order, ");
+            sql.append("file_uploaded, file_path, original_file_name, mime_type, file_size, file_uploaded_at, is_updated");
+            sql.append(") VALUES (");
+            sql.append(":REQUEST_ITEM_ID, :DOCUMENT_MASTER_REQUEST_ITEM_CODE, 'GENERAL', 'MAIN', :SORT_ORDER, ");
+            sql.append("1, :FILE_PATH, :ORIGINAL_FILE_NAME, :MIME_TYPE, :FILE_SIZE, NOW(), 1");
+            sql.append(") ON DUPLICATE KEY UPDATE ");
+            sql.append("sort_order = VALUES(sort_order), file_uploaded = 1, file_path = VALUES(file_path), ");
+            sql.append("original_file_name = VALUES(original_file_name), mime_type = VALUES(mime_type), ");
+            sql.append("file_size = VALUES(file_size), file_uploaded_at = NOW(), check_result = NULL, ");
+            sql.append("check_note = NULL, checked_at = NULL, checked_by = NULL, is_updated = 1");
 
-            int updatedRows = template.update(updateSql.toString(), updateParams);
-            if (updatedRows > 0) {
-                return updatedRows;
-            }
-
-            MapSqlParameterSource insertParams = new MapSqlParameterSource()
-                    .addValue("REQUEST_NO", requestNo)
-                    .addValue("DOCUMENT_NAME", documentName)
-                    .addValue("FILE_PATH", filePath);
-
-            StringBuilder insertSql = new StringBuilder();
-            insertSql.append("INSERT INTO m_document_request_items (");
-            insertSql.append("request_no, document_name, file_uploaded, file_path, file_uploaded_at, is_updated, created_at, updated_at");
-            insertSql.append(") VALUES (");
-            insertSql.append(":REQUEST_NO, :DOCUMENT_NAME, 1, :FILE_PATH, NOW(), 1, NOW(), NOW()");
-            insertSql.append(")");
-
-            return template.update(insertSql.toString(), insertParams);
+            return template.update(sql.toString(), namedParameters);
         } catch (Exception ex) {
             log.error("{}", ex.getMessage());
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
@@ -307,7 +323,34 @@ public class DocumentRequestRepository extends CommonRepository {
     }
 
     public Map<String, Object> findLatestUploadedAttachmentByRequestNoAndSortOrder(String requestNo, Integer sortOrder) {
-        return null;
+        try {
+            MapSqlParameterSource namedParameters = new MapSqlParameterSource()
+                    .addValue("REQUEST_NO", requestNo)
+                    .addValue("SORT_ORDER", sortOrder);
+
+            StringBuilder sql = new StringBuilder();
+            sql.append("SELECT f.file_path, f.original_file_name, f.mime_type ");
+            sql.append("FROM m_document_request dr ");
+            sql.append("JOIN m_document_request_items ri ");
+            sql.append("  ON ri.request_id COLLATE utf8mb4_unicode_ci = dr.id COLLATE utf8mb4_unicode_ci ");
+            sql.append("JOIN m_document_setting_requires dsr ");
+            sql.append("  ON dsr.document_code COLLATE utf8mb4_unicode_ci = dr.document_code COLLATE utf8mb4_unicode_ci ");
+            sql.append("  AND dsr.document_master_request_item_code COLLATE utf8mb4_unicode_ci = ri.document_master_request_item_code COLLATE utf8mb4_unicode_ci ");
+            sql.append("  AND dsr.is_active = 'YES' ");
+            sql.append("JOIN m_document_request_item_files f ");
+            sql.append("  ON f.request_item_id COLLATE utf8mb4_unicode_ci = ri.id COLLATE utf8mb4_unicode_ci ");
+            sql.append("WHERE dr.request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci ");
+            sql.append("AND dsr.sort_order = :SORT_ORDER ");
+            sql.append("AND f.file_uploaded = 1 ");
+            sql.append("ORDER BY f.file_uploaded_at DESC ");
+            sql.append("LIMIT 1");
+
+            List<Map<String, Object>> rows = template.queryForList(sql.toString(), namedParameters);
+            return rows.isEmpty() ? null : rows.get(0);
+        } catch (Exception ex) {
+            log.error("{}", ex.getMessage());
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
+        }
     }
 
     public Map<String, Object> findDocumentRequestSummaryByUserDocumentAndStatus(
@@ -422,6 +465,26 @@ public class DocumentRequestRepository extends CommonRepository {
             if (inspections == null || inspections.isEmpty()) {
                 return 0;
             }
+
+            List<Integer> sortOrders = inspections.stream()
+                .map(DocumentInspectionItemRequest::getSortOrder)
+                .distinct()
+                .collect(java.util.stream.Collectors.toList());
+            MapSqlParameterSource targetParameters = new MapSqlParameterSource()
+                .addValue("REQUEST_NO", requestNo)
+                .addValue("SORT_ORDERS", sortOrders);
+            String targetSql = "SELECT COUNT(DISTINCT dsr.sort_order) " +
+                "FROM m_document_request dr " +
+                "JOIN m_document_setting_requires dsr " +
+                "ON dsr.document_code COLLATE utf8mb4_unicode_ci = dr.document_code COLLATE utf8mb4_unicode_ci " +
+                "AND dsr.is_active = 'YES' " +
+                "WHERE dr.request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci " +
+                "AND dsr.sort_order IN (:SORT_ORDERS)";
+            Integer targetCount = template.queryForObject(targetSql, targetParameters, Integer.class);
+            if (targetCount == null || targetCount != inspections.size()) {
+            return targetCount == null ? 0 : targetCount;
+            }
+
             int updatedRows = 0;
 
             for (DocumentInspectionItemRequest item : inspections) {
@@ -433,23 +496,21 @@ public class DocumentRequestRepository extends CommonRepository {
                         .addValue("NOTE", item.getCheckNote());
 
                 StringBuilder sql = new StringBuilder();
-                sql.append("INSERT INTO m_document_request_items (");
-                sql.append("request_no, document_master_request_item_code, approve_status, note, created_at, updated_at");
-                sql.append(") ");
-                sql.append("SELECT ");
-                sql.append(":REQUEST_NO, dsr.document_master_request_item_code, :APPROVE_STATUS, :NOTE, NOW(), NOW() ");
+                sql.append("INSERT INTO m_document_request_items ");
+                sql.append("(request_id, request_no, document_master_request_item_code, approve_status, note, created_at, updated_at) ");
+                sql.append("SELECT dr.id, dr.request_no, dsr.document_master_request_item_code, ");
+                sql.append(":APPROVE_STATUS, :NOTE, NOW(), NOW() ");
                 sql.append("FROM m_document_request dr ");
                 sql.append("JOIN m_document_setting_requires dsr ");
                 sql.append("ON dsr.document_code COLLATE utf8mb4_unicode_ci = dr.document_code COLLATE utf8mb4_unicode_ci ");
                 sql.append("AND dsr.is_active = 'YES' ");
                 sql.append("WHERE dr.request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci ");
                 sql.append("AND dsr.sort_order = :SORT_ORDER ");
-                sql.append("ON DUPLICATE KEY UPDATE ");
-                sql.append("approve_status = VALUES(approve_status), ");
-                sql.append("note = VALUES(note), ");
-                sql.append("updated_at = NOW()");
+                sql.append("ON DUPLICATE KEY UPDATE approve_status = VALUES(approve_status), ");
+                sql.append("note = VALUES(note), updated_at = NOW()");
 
-                updatedRows += template.update(sql.toString(), namedParameters);
+                template.update(sql.toString(), namedParameters);
+                updatedRows++;
             }
 
             return updatedRows;
@@ -468,6 +529,26 @@ public class DocumentRequestRepository extends CommonRepository {
             sql.append("SELECT ds.id ");
             sql.append("FROM m_document_status ds ");
             sql.append("WHERE ds.name_th COLLATE utf8mb4_unicode_ci = :STATUS_NAME_TH COLLATE utf8mb4_unicode_ci ");
+            sql.append("LIMIT 1");
+
+            List<String> ids = template.queryForList(sql.toString(), namedParameters, String.class);
+            return ids.isEmpty() ? null : ids.get(0);
+        } catch (Exception ex) {
+            log.error("{}", ex.getMessage());
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
+        }
+    }
+
+    public String findDocumentStatusIdByCode(String statusCode) {
+        try {
+            MapSqlParameterSource namedParameters = new MapSqlParameterSource()
+                    .addValue("STATUS_CODE", statusCode);
+
+            StringBuilder sql = new StringBuilder();
+            sql.append("SELECT ds.id ");
+            sql.append("FROM m_document_status ds ");
+            sql.append("WHERE ds.document_status_code = :STATUS_CODE ");
+            sql.append("AND ds.is_active = 'YES' ");
             sql.append("LIMIT 1");
 
             List<String> ids = template.queryForList(sql.toString(), namedParameters, String.class);
@@ -499,6 +580,84 @@ public class DocumentRequestRepository extends CommonRepository {
         }
     }
 
+    public int markDocumentRequestDeliveredIfDelivering(String requestNo, String deliveredStatusId) {
+        try {
+            MapSqlParameterSource namedParameters = new MapSqlParameterSource()
+                    .addValue("REQUEST_NO", requestNo)
+                    .addValue("DELIVERED_STATUS_ID", deliveredStatusId);
+
+            StringBuilder sql = new StringBuilder();
+            sql.append("UPDATE m_document_request dr ");
+            sql.append("JOIN m_document_status current_status ");
+            sql.append("ON current_status.id COLLATE utf8mb4_unicode_ci = dr.document_status_id COLLATE utf8mb4_unicode_ci ");
+            sql.append("SET dr.document_status_id = :DELIVERED_STATUS_ID, dr.updated_at = NOW() ");
+            sql.append("WHERE dr.request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci ");
+            sql.append("AND current_status.document_status_code = 'DELIVERING'");
+
+            return template.update(sql.toString(), namedParameters);
+        } catch (Exception ex) {
+            log.error("{}", ex.getMessage());
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
+        }
+    }
+
+    public int markDeliveryDeliveredByRequestNo(String requestNo) {
+        try {
+            MapSqlParameterSource namedParameters = new MapSqlParameterSource()
+                    .addValue("REQUEST_NO", requestNo);
+
+            StringBuilder sql = new StringBuilder();
+            sql.append("UPDATE m_delivery d ");
+            sql.append("JOIN m_document_request dr ");
+            sql.append("ON dr.id COLLATE utf8mb4_unicode_ci = d.request_id COLLATE utf8mb4_unicode_ci ");
+            sql.append("SET d.delivery_status = 'delivered', ");
+            sql.append("d.delivered_at = COALESCE(d.delivered_at, NOW()), ");
+            sql.append("d.updated_at = NOW() ");
+            sql.append("WHERE dr.request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci");
+
+            return template.update(sql.toString(), namedParameters);
+        } catch (Exception ex) {
+            log.error("{}", ex.getMessage());
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
+        }
+    }
+
+    public List<Map<String, Object>> findDeliveringRequestsWithTrackingNo() {
+        try {
+            StringBuilder sql = new StringBuilder();
+            sql.append("SELECT dr.request_no, d.tracking_no ");
+            sql.append("FROM m_document_request dr ");
+            sql.append("JOIN m_document_status ds ");
+            sql.append("ON ds.id COLLATE utf8mb4_unicode_ci = dr.document_status_id COLLATE utf8mb4_unicode_ci ");
+            sql.append("JOIN m_delivery d ");
+            sql.append("ON d.request_id COLLATE utf8mb4_unicode_ci = dr.id COLLATE utf8mb4_unicode_ci ");
+            sql.append("WHERE dr.is_active = 'YES' ");
+            sql.append("AND ds.document_status_code = 'DELIVERING' ");
+            sql.append("AND d.tracking_no IS NOT NULL ");
+            sql.append("AND TRIM(d.tracking_no) <> ''");
+
+            return template.queryForList(sql.toString(), new MapSqlParameterSource());
+        } catch (Exception ex) {
+            log.error("{}", ex.getMessage());
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
+        }
+    }
+
+    private String resolveDocumentStatusCode(String statusId) {
+        if (statusId == null) {
+            return null;
+        }
+        List<String> codes = template.queryForList(
+                "SELECT document_status_code FROM m_document_status WHERE id = :STATUS_ID LIMIT 1",
+                new MapSqlParameterSource().addValue("STATUS_ID", statusId),
+                String.class
+        );
+        if (codes.isEmpty() || codes.get(0) == null || !TRANSACTION_STATUS_CODES.contains(codes.get(0))) {
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Can not resolve document status code.");
+        }
+        return codes.get(0);
+    }
+
     public int insertDocumentTransaction(
             String requestId,
             String action,
@@ -508,11 +667,14 @@ public class DocumentRequestRepository extends CommonRepository {
             String actionedBy
     ) {
         try {
+            if (toStatus == null) {
+                throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Target document status is required.");
+            }
             MapSqlParameterSource namedParameters = new MapSqlParameterSource()
                     .addValue("REQUEST_ID", requestId)
                     .addValue("ACTION", action)
-                    .addValue("FROM_STATUS", fromStatus)
-                    .addValue("TO_STATUS", toStatus)
+                    .addValue("FROM_STATUS", resolveDocumentStatusCode(fromStatus))
+                    .addValue("TO_STATUS", resolveDocumentStatusCode(toStatus))
                     .addValue("NOTE", note)
                     .addValue("ACTIONED_BY", actionedBy);
 
@@ -618,7 +780,7 @@ public class DocumentRequestRepository extends CommonRepository {
             sql.append("INSERT INTO m_delivery (");
             sql.append("request_id, delivery_address_id, tracking_no, carrier, shipped_date, delivery_status, shipped_recorded_at, shipped_by, delivered_at, created_at, updated_at");
             sql.append(") ");
-            sql.append("SELECT dr.id, NULL, :TRACKING_NO, 'Thailand Post', STR_TO_DATE(:SHIPPED_DATE, '%Y-%m-%d'), 'in_transit', NOW(), :SHIPPED_BY, NULL, NOW(), NOW() ");
+            sql.append("SELECT dr.id, NULL, :TRACKING_NO, 'Thailand Post', DATE(:SHIPPED_DATE), 'in_transit', NOW(), :SHIPPED_BY, NULL, NOW(), NOW() ");
             sql.append("FROM m_document_request dr ");
             sql.append("WHERE dr.request_no COLLATE utf8mb4_unicode_ci = :REQUEST_NO COLLATE utf8mb4_unicode_ci ");
             sql.append("ON DUPLICATE KEY UPDATE ");
@@ -776,9 +938,19 @@ public class DocumentRequestRepository extends CommonRepository {
                 .addValue("MOBILE_USER_UUID", mobileUserUuid);
 
         StringBuilder sql = new StringBuilder();
-        sql.append("SELECT da.* ");
+        sql.append("SELECT da.*, ");
+        sql.append("p.name_in_thai AS province_name, ");
+        sql.append("d.name_in_thai AS district_name, ");
+        sql.append("s.name_in_thai AS sub_district_name ");
         sql.append("FROM m_delivery_address da ");
+        sql.append("LEFT JOIN provinces p ON BINARY CAST(p.code AS CHAR) = BINARY da.province ");
+        sql.append("LEFT JOIN districts d ON BINARY CAST(d.code AS CHAR) = BINARY da.district ");
+        sql.append("  AND d.province_id = p.id ");
+        sql.append("LEFT JOIN subdistricts s ON BINARY CAST(s.code AS CHAR) = BINARY da.sub_district ");
+        sql.append("  AND s.district_id = d.id ");
         sql.append("WHERE da.mobile_user_uuid COLLATE utf8mb4_unicode_ci = :MOBILE_USER_UUID COLLATE utf8mb4_unicode_ci ");
+        sql.append("AND da.is_active = 'YES' ");
+        sql.append("ORDER BY da.is_default DESC, da.updated_at DESC ");
         sql.append("LIMIT 1");
 
         List<Map<String, Object>> deliveryAddressList = template.queryForList(sql.toString(), namedParameters);
@@ -829,6 +1001,7 @@ public class DocumentRequestRepository extends CommonRepository {
             String requestNo
     ) {
         List<String> conditions = new ArrayList<>();
+        conditions.add("dr.is_active = 'YES'");
 
         if (status != null && !status.trim().isEmpty()) {
             conditions.add("(ds.name_th LIKE CONCAT('%', :STATUS, '%') OR ds.name_en LIKE CONCAT('%', :STATUS, '%') OR dr.document_status_id = :STATUS)");
@@ -848,10 +1021,6 @@ public class DocumentRequestRepository extends CommonRepository {
         if (requestNo != null && !requestNo.trim().isEmpty()) {
             conditions.add("dr.request_no LIKE CONCAT('%', :REQUEST_NO, '%')");
             namedParameters.addValue("REQUEST_NO", requestNo.trim());
-        }
-
-        if (conditions.isEmpty()) {
-            return;
         }
 
         sql.append(" WHERE ");

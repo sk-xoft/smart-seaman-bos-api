@@ -3,6 +3,7 @@ package com.seaman.constant;
 public class AppSys {
 
     // Global
+    public static final String SYSTEM_ACTION_UUID = "00000000-0000-0000-0000-000000000000";
     public static final String APPLICATION_NAME = "smart-seaman-bos-api";
     public static final String APPLICATION_DESC = "Smart Seaman BOS API.";
     public static final String APPLICATION_VERSION = "V 0.1";
@@ -43,5 +44,11 @@ public class AppSys {
     public static final String NOTI_TYPE_CERT_UPDATED = "CERT_UPDATED";
     public static final String NOTI_TYPE_CERT_DELETE = "CERT_DELETED";
     public static final String NOTI_TYPE_VOUCHER =  "VOUCHER";
+    public static final String NOTI_TYPE_DOCUMENT_RENEWAL_DELIVERED = "DOCUMENT_RENEWAL_DELIVERED";
+    public static final String NOTI_TYPE_DOCUMENT_INSPECTION_RESULT = "DOCUMENT_INSPECTION_RESULT";
+    public static final String NOTI_TYPE_DOCUMENT_PENDING_DEPARTMENT_PICKUP = "DOCUMENT_PENDING_DEPARTMENT_PICKUP";
+    public static final String NOTI_TYPE_DOCUMENT_DELIVERY_STARTED = "DOCUMENT_DELIVERY_STARTED";
+    public static final String NOTI_TYPE_DOCUMENT_REQUEST_CORRECTION_REQUIRED = "DOCUMENT_REQUEST_CORRECTION_REQUIRED";
+    public static final String NOTI_TYPE_DOCUMENT_REQUEST_CANCELLED = "DOCUMENT_REQUEST_CANCELLED";
 
 }

@@ -4,6 +4,7 @@ import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.model.ObjectMetadata;
 import com.amazonaws.services.s3.model.S3Object;
 import com.seaman.constant.AppStatus;
+import com.seaman.constant.AppSys;
 import com.seaman.entity.UsersEntity;
 import com.seaman.exception.BusinessException;
 import com.seaman.exception.CommonException;
@@ -16,15 +17,22 @@ import com.seaman.model.response.DocumentRequestDetailRs;
 import com.seaman.model.response.DocumentRequestRs;
 import com.seaman.model.response.DocumentRequestStepperRs;
 import com.seaman.repository.DocumentRequestRepository;
+import com.seaman.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import net.sf.jmimemagic.Magic;
 import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.servlet.http.HttpServletRequest;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Timestamp;
@@ -36,6 +44,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -43,16 +53,24 @@ import java.util.UUID;
 public class DocumentRequestService {
 
     private final Logger log = LoggerFactory.getLogger(this.getClass());
-    private static final String SYSTEM_ACTION_UUID = "00000000-0000-0000-0000-000000000000";
+    private static final long MAX_ATTACHMENT_FILE_SIZE = 10L * 1024 * 1024;
+    private static final int MAX_NOTIFICATION_BODY_LENGTH = 1500;
+    private static final Set<String> ALLOWED_ATTACHMENT_MIME_TYPES =
+            Set.of("image/jpeg", "image/png", "application/pdf");
     private final DocumentRequestRepository documentRequestRepository;
+    private final UserRepository userRepository;
     private final HttpServletRequest httpServletRequest;
     private final AmazonS3 getS3;
+    private final SendNotificationService sendNotificationService;
 
     @Value("${object.store.bucket}")
     private String bucketName;
 
     @Value("${object.store.path.root}")
     private String objectRootPath;
+
+    @Value("${object.store.path.request.items}")
+    private String requestItemPathTemplate;
 
     public DocumentRequestRs getAllDocumentRequest(
             Integer size,
@@ -252,36 +270,36 @@ public class DocumentRequestService {
             }
 
             List<DocumentInspectionItemRequest> normalizedInspections = normalizeInspections(inspections);
+            List<DocumentAttachment> previousInspections =
+                    documentRequestRepository.findDetailItemsByRequestNo(requestNo);
+            boolean inspectionChanged = hasInspectionChanged(previousInspections, normalizedInspections);
             String checkedBy = resolveCheckedBy();
 
             int updatedRows = documentRequestRepository.updateInspectionResults(requestNo, normalizedInspections);
+            if (updatedRows != normalizedInspections.size()) {
+                throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Can not save all inspection results.");
+            }
             boolean allRequiredPassed = documentRequestRepository.areAllRequiredDocumentItemsPassed(requestNo);
 
-            String autoStatusId = null;
-            boolean autoStatusUpdated = false;
-            if (allRequiredPassed) {
-                autoStatusId = documentRequestRepository.findDocumentStatusIdByThaiName("รอผลกรมเจ้าท่า");
-                String currentStatusId = requestSummary.get("document_status_id") == null ? null : String.valueOf(requestSummary.get("document_status_id"));
-
-                if (autoStatusId != null && !autoStatusId.isEmpty() && !autoStatusId.equals(currentStatusId)) {
-                    int statusUpdatedRows = documentRequestRepository.updateDocumentRequestStatus(requestNo, autoStatusId, false);
-                    if (statusUpdatedRows > 0) {
-                        autoStatusUpdated = true;
-
-                        String requestId = requestSummary.get("request_id") == null ? null : String.valueOf(requestSummary.get("request_id"));
-                        String actionedBy = resolveActionedBy();
-                        if (requestId != null && !requestId.trim().isEmpty()) {
-                            documentRequestRepository.insertDocumentTransaction(
-                                    requestId,
-                                    "CHECK_DOCS",
-                                    currentStatusId,
-                                    autoStatusId,
-                                    "All required document items passed",
-                                    actionedBy
-                            );
-                        }
-                    }
+            if (inspectionChanged) {
+                String mobileUserUuid = stringValue(requestSummary.get("mobile_user_uuid"));
+                String notificationBody = buildInspectionNotificationBody(
+                        requestNo,
+                        previousInspections,
+                        normalizedInspections
+                );
+                if (notificationBody != null) {
+                    registerNotificationAfterCommit(
+                            mobileUserUuid,
+                            AppSys.NOTI_TYPE_DOCUMENT_INSPECTION_RESULT,
+                            notificationBody,
+                            requestNo,
+                            null
+                    );
                 }
+            } else {
+                log.info("Document inspection notification skipped for request {} because results are unchanged",
+                        requestNo);
             }
 
             Map<String, Object> response = new HashMap<>();
@@ -289,8 +307,8 @@ public class DocumentRequestService {
             response.put("updatedRows", updatedRows);
             response.put("checkedBy", checkedBy);
             response.put("allRequiredPassed", allRequiredPassed);
-            response.put("statusUpdated", autoStatusUpdated);
-            response.put("statusId", autoStatusUpdated ? autoStatusId : requestSummary.get("document_status_id"));
+            response.put("statusUpdated", false);
+            response.put("statusId", requestSummary.get("document_status_id"));
             return response;
         } catch (CommonException ce) {
             log.error("{}", ce.getMessage());
@@ -324,12 +342,20 @@ public class DocumentRequestService {
             }
 
             String fromStatus = requestSummary.get("document_status_id") == null ? null : String.valueOf(requestSummary.get("document_status_id"));
+            String requestId = stringValue(requestSummary.get("request_id"));
+            Map<String, Object> previousDepartmentResult = requestId == null
+                    ? null
+                    : documentRequestRepository.findLatestDepartmentResultInfo(requestId);
+            String previousPickupDate = previousDepartmentResult == null
+                    ? null
+                    : stringValue(previousDepartmentResult.get("note"));
+            boolean departmentResultChanged = !Objects.equals(fromStatus, targetStatusId)
+                    || !Objects.equals(previousPickupDate, availablePickupDate);
             int updatedRows = documentRequestRepository.updateDocumentRequestStatus(requestNo, targetStatusId, false);
             if (updatedRows <= 0) {
                 throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Can not update document request status.");
             }
 
-            String requestId = requestSummary.get("request_id") == null ? null : String.valueOf(requestSummary.get("request_id"));
             String actionedBy = resolveActionedBy();
             if (requestId != null && !requestId.trim().isEmpty()) {
                 documentRequestRepository.insertDocumentTransaction(
@@ -340,6 +366,19 @@ public class DocumentRequestService {
                         availablePickupDate,
                         actionedBy
                 );
+            }
+
+            if (departmentResultChanged) {
+                registerNotificationAfterCommit(
+                        stringValue(requestSummary.get("mobile_user_uuid")),
+                        AppSys.NOTI_TYPE_DOCUMENT_PENDING_DEPARTMENT_PICKUP,
+                        "รอรับเอกสารจากกรมเจ้าท่า",
+                        requestNo,
+                        null
+                );
+            } else {
+                log.info("Department result notification skipped for request {} because status and pickup date are unchanged",
+                        requestNo);
             }
 
             Map<String, Object> response = new HashMap<>();
@@ -423,6 +462,30 @@ public class DocumentRequestService {
                 );
             }
 
+            boolean statusChanged = !Objects.equals(fromStatus, statusId);
+            String mobileUserUuid = stringValue(requestSummary.get("mobile_user_uuid"));
+            if (statusChanged && "sendback".equals(actionFilter)) {
+                String body = buildCorrectionRequiredNotificationBody(
+                        requestNoFilter,
+                        documentRequestRepository.findDetailItemsByRequestNo(requestNoFilter)
+                );
+                registerNotificationAfterCommit(
+                        mobileUserUuid,
+                        AppSys.NOTI_TYPE_DOCUMENT_REQUEST_CORRECTION_REQUIRED,
+                        body,
+                        requestNoFilter,
+                        null
+                );
+            } else if (statusChanged && "cancel".equals(actionFilter)) {
+                registerNotificationAfterCommit(
+                        mobileUserUuid,
+                        AppSys.NOTI_TYPE_DOCUMENT_REQUEST_CANCELLED,
+                        "คำขอต่ออายุเอกสาร " + requestNoFilter + " ถูกยกเลิกแล้ว",
+                        requestNoFilter,
+                        null
+                );
+            }
+
             Map<String, Object> response = new HashMap<>();
             response.put("requestNo", requestNoFilter);
             response.put("action", actionFilter);
@@ -462,6 +525,11 @@ public class DocumentRequestService {
                     ? null
                     : String.valueOf(requestSummary.get("document_status_name_th"));
             int updatedRows = 0;
+            String requestId = stringValue(requestSummary.get("request_id"));
+            String notificationType = null;
+            String notificationBody = null;
+            String notificationTrackingNo = null;
+            boolean notificationChanged = false;
 
             String note;
             String transactionAction;
@@ -491,6 +559,25 @@ public class DocumentRequestService {
                         throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Please provide {shippedDate}.");
                     }
 
+                    Map<String, Object> previousDelivery = requestId == null
+                            ? null
+                            : documentRequestRepository.findLatestDeliveryInfo(requestId);
+                    String previousTrackingNo = previousDelivery == null
+                            ? null
+                            : stringValue(previousDelivery.get("tracking_no"));
+                        Map<String, Object> previousDeliveryTransaction = requestId == null
+                            ? null
+                            : documentRequestRepository.findLatestDeliveryTransactionInfo(requestId);
+                        String previousShippedDate = extractTransactionNoteValue(
+                            previousDeliveryTransaction == null
+                                ? null
+                                : stringValue(previousDeliveryTransaction.get("note")),
+                            "shippedDate"
+                        );
+                        if (previousShippedDate == null && previousDelivery != null) {
+                        previousShippedDate = normalizeDateValue(previousDelivery.get("shipped_date"));
+                        }
+
                     int deliveryRows = documentRequestRepository.upsertDeliveryInfoByRequestNo(
                             requestNo,
                             trackingNo,
@@ -516,6 +603,12 @@ public class DocumentRequestService {
 
                     toStatus = deliveringStatusId;
                     statusNameTh = "กำลังจัดส่ง";
+                    notificationChanged = !Objects.equals(fromStatus, deliveringStatusId)
+                            || !Objects.equals(normalizeTrackingNo(previousTrackingNo), normalizeTrackingNo(trackingNo))
+                            || !Objects.equals(previousShippedDate, shippedDate);
+                    notificationType = AppSys.NOTI_TYPE_DOCUMENT_DELIVERY_STARTED;
+                    notificationBody = "เอกสารของคุณอยู่ระหว่างจัดส่ง\nเลขพัสดุ: " + trackingNo;
+                    notificationTrackingNo = trackingNo;
                     break;
                 default:
                     throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Unsupported {action}. Supported: update_pickup_date, receive_doc, save_delivery_info.");
@@ -525,7 +618,6 @@ public class DocumentRequestService {
                 throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Can not resolve target status.");
             }
 
-            String requestId = requestSummary.get("request_id") == null ? null : String.valueOf(requestSummary.get("request_id"));
             String actionedBy = resolveActionedBy();
             if (requestId != null && !requestId.trim().isEmpty()) {
                 documentRequestRepository.insertDocumentTransaction(
@@ -536,6 +628,21 @@ public class DocumentRequestService {
                         note,
                         actionedBy
                 );
+            }
+
+            if (notificationType != null) {
+                if (notificationChanged) {
+                    registerNotificationAfterCommit(
+                            stringValue(requestSummary.get("mobile_user_uuid")),
+                            notificationType,
+                            notificationBody,
+                            requestNo,
+                            notificationTrackingNo
+                    );
+                } else {
+                    log.info("Delivery notification skipped for request {} because status and delivery information are unchanged",
+                            requestNo);
+                }
             }
 
             Map<String, Object> response = new HashMap<>();
@@ -570,11 +677,9 @@ public class DocumentRequestService {
                 throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Please provide upload {file}.");
             }
 
-            String originalFilename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().trim();
-            String extension = extractExtension(originalFilename);
-            if (!isAllowedAttachmentExtension(extension)) {
-                throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "{file} supports only pdf/png/jpg/jpeg.");
-            }
+            String originalFilename = safeOriginalFileName(file.getOriginalFilename());
+            byte[] content = validateAttachmentFile(file);
+            String mimeType = detectAttachmentMimeType(content);
 
             Map<String, Object> requestSummary = resolveRequestSummary(requestNoFilter);
             if (requestSummary == null) {
@@ -587,18 +692,33 @@ public class DocumentRequestService {
             }
 
             String documentName = String.valueOf(attachmentTarget.get("document_name"));
+            String requestItemId = String.valueOf(attachmentTarget.get("request_item_id"));
+            String documentMasterRequestItemCode = String.valueOf(
+                    attachmentTarget.get("document_master_request_item_code")
+            );
 
-            String safeFileName = UUID.randomUUID().toString().replace("-", "") + "." + extension;
-            String keyName = buildAttachmentObjectKey(requestNoFilter, sortOrder, safeFileName);
+            String keyName = buildAttachmentObjectKey(requestItemId);
+            Map<String, Object> previousAttachment =
+                    documentRequestRepository.findLatestUploadedAttachmentByRequestNoAndSortOrder(
+                            requestNoFilter,
+                            sortOrder
+                    );
+            Object previousFilePath = previousAttachment == null ? null : previousAttachment.get("file_path");
 
-            uploadToObjectStorage(keyName, file);
+            uploadToObjectStorage(keyName, content, mimeType);
+            registerAttachmentStorageCleanup(
+                    keyName,
+                    previousFilePath == null ? null : String.valueOf(previousFilePath)
+            );
 
-            String filePath = "/" + bucketName + "/" + keyName;
             int affectedRows = documentRequestRepository.upsertRequestItemFile(
-                    requestNoFilter,
-                    documentName,
+                    requestItemId,
+                    documentMasterRequestItemCode,
                     sortOrder,
-                    filePath
+                    keyName,
+                    originalFilename,
+                    mimeType,
+                    content.length
             );
 
             if (affectedRows <= 0) {
@@ -608,7 +728,7 @@ public class DocumentRequestService {
             Map<String, Object> response = new HashMap<>();
             response.put("requestNo", requestNoFilter);
             response.put("sortOrder", sortOrder);
-            response.put("filePath", filePath);
+            response.put("filePath", keyName);
             response.put("fileUploaded", true);
             response.put("documentName", documentName);
             return response;
@@ -642,8 +762,18 @@ public class DocumentRequestService {
             }
 
             StoredObjectLocation location = parseStoredObjectLocation(filePath);
-            String resolvedFileName = extractFileName(location.key);
-            String contentType = inferContentType(resolvedFileName);
+                String originalFileName = attachment.get("original_file_name") == null
+                    ? null
+                    : String.valueOf(attachment.get("original_file_name")).trim();
+                String resolvedFileName = originalFileName == null || originalFileName.isEmpty()
+                    ? extractFileName(location.key)
+                    : originalFileName;
+                String storedMimeType = attachment.get("mime_type") == null
+                    ? null
+                    : String.valueOf(attachment.get("mime_type")).trim();
+                String contentType = storedMimeType == null || storedMimeType.isEmpty()
+                    ? inferContentType(resolvedFileName)
+                    : storedMimeType;
 
             try (S3Object object = getS3.getObject(location.bucket, location.key);
                  InputStream inputStream = object.getObjectContent()) {
@@ -691,17 +821,222 @@ public class DocumentRequestService {
             DocumentInspectionItemRequest normalized = new DocumentInspectionItemRequest();
             normalized.setSortOrder(item.getSortOrder());
             normalized.setCheckResult(checkResult);
-            normalized.setCheckNote("fix".equals(checkResult) ? checkNote : "");
+            normalized.setCheckNote(checkNote);
             normalizedItems.add(normalized);
         }
 
         return normalizedItems;
     }
 
+    private boolean hasInspectionChanged(List<DocumentAttachment> previousItems,
+                                         List<DocumentInspectionItemRequest> inspections) {
+        Map<Integer, DocumentAttachment> previousBySortOrder = new HashMap<>();
+        if (previousItems != null) {
+            for (DocumentAttachment item : previousItems) {
+                previousBySortOrder.put(item.getSortOrder(), item);
+            }
+        }
+
+        for (DocumentInspectionItemRequest inspection : inspections) {
+            DocumentAttachment previous = previousBySortOrder.get(inspection.getSortOrder());
+            String previousResult = previous == null ? "" : normalizedInspectionValue(previous.getCheckResult());
+            String previousNote = previous == null ? "" : normalizedInspectionNote(
+                    previous.getCheckResult(),
+                    previous.getCheckNote()
+            );
+            String currentResult = normalizedInspectionValue(inspection.getCheckResult());
+            String currentNote = normalizedInspectionNote(inspection.getCheckResult(), inspection.getCheckNote());
+            if (!Objects.equals(previousResult, currentResult) || !Objects.equals(previousNote, currentNote)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String buildInspectionNotificationBody(String requestNo,
+                                                   List<DocumentAttachment> previousItems,
+                                                   List<DocumentInspectionItemRequest> inspections) {
+        Map<Integer, DocumentInspectionItemRequest> inspectionBySortOrder = new HashMap<>();
+        for (DocumentInspectionItemRequest inspection : inspections) {
+            inspectionBySortOrder.put(inspection.getSortOrder(), inspection);
+        }
+
+        List<String> resultLines = new ArrayList<>();
+        Set<Integer> includedSortOrders = new java.util.HashSet<>();
+        if (previousItems != null) {
+            for (DocumentAttachment item : previousItems) {
+                DocumentInspectionItemRequest inspection = inspectionBySortOrder.get(item.getSortOrder());
+                String result = inspection == null
+                        ? normalizedInspectionValue(item.getCheckResult())
+                        : normalizedInspectionValue(inspection.getCheckResult());
+                String note = inspection == null
+                        ? normalizedInspectionNote(item.getCheckResult(), item.getCheckNote())
+                        : normalizedInspectionNote(inspection.getCheckResult(), inspection.getCheckNote());
+                addInspectionResultLine(resultLines, item.getDocumentName(), item.getSortOrder(), result, note);
+                includedSortOrders.add(item.getSortOrder());
+            }
+        }
+
+        for (DocumentInspectionItemRequest inspection : inspections) {
+            if (includedSortOrders.contains(inspection.getSortOrder())) {
+                continue;
+            }
+            String result = normalizedInspectionValue(inspection.getCheckResult());
+            String note = normalizedInspectionNote(inspection.getCheckResult(), inspection.getCheckNote());
+            addInspectionResultLine(resultLines, null, inspection.getSortOrder(), result, note);
+        }
+
+        if (resultLines.isEmpty()) {
+            return null;
+        }
+
+        StringBuilder body = new StringBuilder("ผลการตรวจเอกสารคำขอ ").append(requestNo);
+        for (String line : resultLines) {
+            if (body.length() + line.length() > MAX_NOTIFICATION_BODY_LENGTH) {
+                String truncationMessage = "\nเปิดแอปเพื่อดูรายละเอียดทั้งหมด";
+                int bodyLimit = MAX_NOTIFICATION_BODY_LENGTH - truncationMessage.length();
+                if (body.length() > bodyLimit) {
+                    body.setLength(bodyLimit);
+                }
+                body.append(truncationMessage);
+                break;
+            }
+            body.append(line);
+        }
+        return body.toString();
+    }
+
+    private void addInspectionResultLine(List<String> resultLines,
+                                         String documentName,
+                                         Integer sortOrder,
+                                         String result,
+                                         String note) {
+        if (result.isEmpty()) {
+            return;
+        }
+        String resolvedName = documentName == null || documentName.trim().isEmpty()
+                ? "เอกสาร " + sortOrder
+                : documentName.trim();
+        resultLines.add("\n" + resolvedName + ": " + ("pass".equals(result)
+                ? "ผ่าน"
+                : "ไม่ผ่าน - " + note));
+    }
+
+    private String normalizedInspectionValue(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String normalizedInspectionNote(String result, String note) {
+        return note == null ? "" : note.trim();
+    }
+
+    private String buildCorrectionRequiredNotificationBody(String requestNo,
+                                                           List<DocumentAttachment> items) {
+        List<String> correctionLines = new ArrayList<>();
+        if (items != null) {
+            for (DocumentAttachment item : items) {
+                String result = normalizedInspectionValue(item.getCheckResult());
+                if (!"fix".equals(result)) {
+                    continue;
+                }
+                String name = item.getDocumentName() == null || item.getDocumentName().trim().isEmpty()
+                        ? "เอกสาร " + item.getSortOrder()
+                        : item.getDocumentName().trim();
+                String note = normalizedInspectionNote(result, item.getCheckNote());
+                correctionLines.add("\n" + name + (note.isEmpty() ? "" : ": " + note));
+            }
+        }
+
+        StringBuilder body = new StringBuilder("กรุณาแก้ไขเอกสารคำขอ ").append(requestNo);
+        appendNotificationLines(body, correctionLines);
+        return body.toString();
+    }
+
+    private void appendNotificationLines(StringBuilder body, List<String> lines) {
+        for (String line : lines) {
+            if (body.length() + line.length() > MAX_NOTIFICATION_BODY_LENGTH) {
+                String truncationMessage = "\nเปิดแอปเพื่อดูรายละเอียดทั้งหมด";
+                int bodyLimit = MAX_NOTIFICATION_BODY_LENGTH - truncationMessage.length();
+                if (body.length() > bodyLimit) {
+                    body.setLength(bodyLimit);
+                }
+                body.append(truncationMessage);
+                return;
+            }
+            body.append(line);
+        }
+    }
+
+    private String normalizeDateValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = String.valueOf(value).trim();
+        return normalized.length() >= 10 ? normalized.substring(0, 10) : normalized;
+    }
+
+    private String extractTransactionNoteValue(String note, String key) {
+        if (note == null || key == null) return null;
+        String prefix = key + "=";
+        for (String entry : note.split(";")) {
+            String value = entry.trim();
+            if (value.startsWith(prefix)) {
+                String extracted = value.substring(prefix.length()).trim();
+                return extracted.isEmpty() ? null : extracted;
+            }
+        }
+        return null;
+    }
+
+    private String normalizeTrackingNo(String trackingNo) {
+        return trackingNo == null ? null : trackingNo.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String stringValue(Object value) {
+        if (value == null || String.valueOf(value).trim().isEmpty()) {
+            return null;
+        }
+        return String.valueOf(value).trim();
+    }
+
+    private void registerNotificationAfterCommit(String mobileUserUuid,
+                                                 String notificationType,
+                                                 String body,
+                                                 String requestNo,
+                                                 String trackingNo) {
+        if (mobileUserUuid == null || mobileUserUuid.trim().isEmpty()) {
+            log.warn("Document notification skipped for request {} because mobile user UUID was not found", requestNo);
+            return;
+        }
+
+        Runnable publisher = () -> {
+            sendNotificationService.sendNotification(
+                    mobileUserUuid,
+                    notificationType,
+                    body,
+                    requestNo,
+                    "Smart Seaman",
+                    trackingNo
+            );
+            log.info("Published {} notification for document request {}", notificationType, requestNo);
+        };
+
+        if (!TransactionSynchronizationManager.isSynchronizationActive()
+                || !TransactionSynchronizationManager.isActualTransactionActive()) {
+            log.warn("Document notification skipped for request {} because no active transaction was found", requestNo);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                publisher.run();
+            }
+        });
+    }
+
     private String resolveCheckedBy() {
-        Object userObj = httpServletRequest.getAttribute("userObject");
-        if (userObj instanceof UsersEntity) {
-            UsersEntity user = (UsersEntity) userObj;
+        UsersEntity user = resolveAuthenticatedUser();
+        if (user != null) {
             if (user.getUsername() != null && !user.getUsername().trim().isEmpty()) {
                 return user.getUsername().trim();
             }
@@ -714,9 +1049,8 @@ public class DocumentRequestService {
     }
 
     private String resolveActionedBy() {
-        Object userObj = httpServletRequest.getAttribute("userObject");
-        if (userObj instanceof UsersEntity) {
-            UsersEntity user = (UsersEntity) userObj;
+        UsersEntity user = resolveAuthenticatedUser();
+        if (user != null) {
             if (user.getAdminUuid() != null && !user.getAdminUuid().trim().isEmpty()) {
                 return user.getAdminUuid().trim();
             }
@@ -725,10 +1059,29 @@ public class DocumentRequestService {
         return null;
     }
 
+    private UsersEntity resolveAuthenticatedUser() {
+        Object userObj = httpServletRequest.getAttribute("userObject");
+        if (userObj instanceof UsersEntity) {
+            return (UsersEntity) userObj;
+        }
+
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return null;
+        }
+
+        String username = authentication.getName();
+        if (username == null || username.trim().isEmpty() || "anonymousUser".equals(username)) {
+            return null;
+        }
+
+        return userRepository.findByUsername(username.trim());
+    }
+
     private String resolveActionedByOrSystem() {
         String actionedBy = resolveActionedBy();
         if (actionedBy == null || actionedBy.trim().isEmpty()) {
-            return SYSTEM_ACTION_UUID;
+            return AppSys.SYSTEM_ACTION_UUID;
         }
         return actionedBy;
     }
@@ -955,15 +1308,8 @@ public class DocumentRequestService {
         return ext.replaceAll("[^a-z0-9]", "");
     }
 
-    private boolean isAllowedAttachmentExtension(String extension) {
-        return "pdf".equals(extension)
-                || "png".equals(extension)
-                || "jpg".equals(extension)
-                || "jpeg".equals(extension);
-    }
-
-    private String buildAttachmentObjectKey(String requestNo, Integer sortOrder, String safeFileName) {
-        return "smart-seaman-bos/" + requestNo + "/" + safeFileName;
+    private String buildAttachmentObjectKey(String requestItemId) {
+        return String.format(requestItemPathTemplate, requestItemId, UUID.randomUUID());
     }
 
     private StoredObjectLocation parseStoredObjectLocation(String storedPath) {
@@ -972,18 +1318,19 @@ public class DocumentRequestService {
             normalized = normalized.substring(1);
         }
 
-        int slashIndex = normalized.indexOf('/');
-        if (slashIndex <= 0 || slashIndex >= normalized.length() - 1) {
+        if (normalized.isEmpty()) {
             throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Invalid attachment file path.");
         }
 
-        String bucket = normalized.substring(0, slashIndex);
-        String key = normalized.substring(slashIndex + 1);
-        if (bucket.trim().isEmpty() || key.trim().isEmpty()) {
+        String bucketPrefix = bucketName + "/";
+        String key = normalized.startsWith(bucketPrefix)
+                ? normalized.substring(bucketPrefix.length())
+                : normalized;
+        if (key.trim().isEmpty()) {
             throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Invalid attachment file path.");
         }
 
-        return new StoredObjectLocation(bucket, key);
+        return new StoredObjectLocation(bucketName, key);
     }
 
     private String extractFileName(String objectKey) {
@@ -1024,13 +1371,48 @@ public class DocumentRequestService {
         }
     }
 
-    private void uploadToObjectStorage(String keyName, MultipartFile file) {
-        try (InputStream inputStream = file.getInputStream()) {
-            ObjectMetadata metadata = new ObjectMetadata();
-            metadata.setContentLength(file.getSize());
-            if (file.getContentType() != null && !file.getContentType().trim().isEmpty()) {
-                metadata.setContentType(file.getContentType().trim());
+    private byte[] validateAttachmentFile(MultipartFile file) {
+        try {
+            if (file.getSize() <= 0 || file.getSize() > MAX_ATTACHMENT_FILE_SIZE) {
+                throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "{file} must not exceed 10 MB.");
             }
+            byte[] content = file.getBytes();
+            detectAttachmentMimeType(content);
+            return content;
+        } catch (CommonException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Can not read upload {file}.");
+        }
+    }
+
+    private String detectAttachmentMimeType(byte[] content) {
+        try {
+            String mimeType = Magic.getMagicMatch(content).getMimeType().toLowerCase(Locale.ROOT);
+            if (!ALLOWED_ATTACHMENT_MIME_TYPES.contains(mimeType)) {
+                throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "{file} supports only pdf/png/jpg/jpeg.");
+            }
+            return mimeType;
+        } catch (CommonException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "{file} supports only pdf/png/jpg/jpeg.");
+        }
+    }
+
+    private String safeOriginalFileName(String fileName) {
+        if (fileName == null || fileName.trim().isEmpty()) {
+            return "file";
+        }
+        String cleaned = fileName.replace("\\", "_").replace("/", "_").trim();
+        return cleaned.length() > 255 ? cleaned.substring(0, 255) : cleaned;
+    }
+
+    private void uploadToObjectStorage(String keyName, byte[] content, String mimeType) {
+        try (InputStream inputStream = new ByteArrayInputStream(content)) {
+            ObjectMetadata metadata = new ObjectMetadata();
+            metadata.setContentLength(content.length);
+            metadata.setContentType(mimeType);
 
             getS3.putObject(bucketName, keyName, inputStream, metadata);
         } catch (IOException ex) {
@@ -1039,6 +1421,35 @@ public class DocumentRequestService {
         } catch (Exception ex) {
             log.error("Object storage upload failed. bucket={}, key={}, message={}", bucketName, keyName, ex.getMessage(), ex);
             throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Can not upload file to object storage: " + ex.getMessage());
+        }
+    }
+
+    private void registerAttachmentStorageCleanup(String newKey, String previousStoredPath) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                if (previousStoredPath != null && !previousStoredPath.trim().isEmpty()) {
+                    StoredObjectLocation previous = parseStoredObjectLocation(previousStoredPath);
+                    if (!newKey.equals(previous.key)) {
+                        safeDeleteObject(previous.bucket, previous.key);
+                    }
+                }
+            }
+
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    safeDeleteObject(bucketName, newKey);
+                }
+            }
+        });
+    }
+
+    private void safeDeleteObject(String bucket, String key) {
+        try {
+            getS3.deleteObject(bucket, key);
+        } catch (Exception ex) {
+            log.warn("Object storage cleanup failed. bucket={}, key={}, message={}", bucket, key, ex.getMessage());
         }
     }
 }
