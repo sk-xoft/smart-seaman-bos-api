@@ -6,7 +6,7 @@ This repository serves the BOS API only. Limit investigations, code changes, and
 
 ## Project Structure & Module Organization
 
-This is a Java 11 Spring Boot API using Maven. Application code lives under `src/main/java/com/seaman`, with the entry point at `SmartSeamanBosApiApplication.java`. Keep web endpoints in `controller`, business logic in `service`, persistence access in `repository`, request/response DTOs in `model/request` and `model/response`, and shared configuration in `config`. Runtime configuration and platform assets are in `src/main/resources`, including `application.properties`, logging config, Firebase credentials, and mobile association files. Tests belong under `src/test/java` and should mirror the production package structure.
+This is a Java 25 Spring Boot API using Maven. Application code lives under `src/main/java/com/seaman`, with the entry point at `SmartSeamanBosApiApplication.java`. Keep web endpoints in `controller`, business logic in `service`, persistence access in `repository`, request/response DTOs in `model/request` and `model/response`, and shared configuration in `config`. Runtime configuration and platform assets are in `src/main/resources`, including `application.properties`, logging config, Firebase credentials, and mobile association files. Tests belong under `src/test/java` and should mirror the production package structure.
 
 ## Build, Test, and Development Commands
 

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Java 11
+- Java 25
 - Maven (or use `./mvnw` wrapper)
 - Docker (for MySQL)
 - VS Code หรือ Terminal

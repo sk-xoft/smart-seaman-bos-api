@@ -22,7 +22,7 @@ Swagger UI is available at `/swagger-ui/index.html` and API docs at `/smart-seam
 
 ## Architecture
 
-Spring Boot 2.6 / Java 11 BOS (Back Office System) REST API for the Smart Seaman platform. All routes are prefixed `/v1` (defined in `Routes.java`). The stack is stateless JWT auth over MySQL via `NamedParameterJdbcTemplate` (no JPA/ORM).
+Spring Boot 3.5 / Java 25 BOS (Back Office System) REST API for the Smart Seaman platform. All routes are prefixed `/v1` (defined in `Routes.java`). The stack is stateless JWT auth over MySQL via `NamedParameterJdbcTemplate` (no JPA/ORM).
 
 ### Request Lifecycle
 
