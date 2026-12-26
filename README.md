@@ -15,6 +15,16 @@ Spring Boot 2.6.2 REST API backend for the Smart Seaman mobile application.
 
 ## Run Locally (Development)
 
+### ตั้งค่า JWT_SECRET
+
+หากยังไม่มี `JWT_SECRET` ให้สร้างคีย์ขนาด 32 ไบต์ (256 บิต) สำหรับ HS256 ด้วยคำสั่ง
+
+```bash
+openssl rand -base64 32
+```
+
+นำค่า Base64 ที่ได้ไปตั้งเป็น `JWT_SECRET` ในไฟล์ `.env` แล้วเริ่มแอปใหม่ หากเปลี่ยนคีย์เดิม ผู้ใช้จะต้องเข้าสู่ระบบอีกครั้ง
+
 ### Option A — ใช้ Dev DB บน DigitalOcean (แนะนำ ไม่ต้องติดตั้ง MySQL)
 
 1. แก้ไขไฟล์ `src/main/resources/application-local.properties`
