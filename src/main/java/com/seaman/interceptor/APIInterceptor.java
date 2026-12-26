@@ -49,16 +49,6 @@ public class APIInterceptor implements HandlerInterceptor {
             throw new MissingParameterException("MA20004", " Missing header parameter Language.");
         }
 
-        String deviceModel = request.getHeader(AppSys.HEADER_DEVICE_MODEL);
-        if(null == deviceModel || !ObjectValidatorUtils.validateMandatory(deviceModel)) {
-            throw new MissingParameterException("MA20004", " Missing header parameter device model.");
-        }
-
-        String correlationid = request.getHeader(AppSys.HEADER_CORRELATION_ID);
-        if(null == correlationid || !ObjectValidatorUtils.validateMandatory(correlationid)) {
-            throw new MissingParameterException("MA20004", " Missing header parameter correlation id.");
-        }
-
         return true;
     }
 
