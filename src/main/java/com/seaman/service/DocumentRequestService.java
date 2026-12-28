@@ -457,7 +457,8 @@ public class DocumentRequestService {
                         transactionAction,
                         fromStatus,
                         statusId,
-                        null,
+                        "submit".equals(actionFilter) ? targetStatusLabelTh : null,
+                        "submit".equals(actionFilter) ? "รอผลจากกรมเจ้าท่า" : null,
                         actionedBy
                 );
             }

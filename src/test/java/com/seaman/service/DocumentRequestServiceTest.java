@@ -33,7 +33,9 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -344,6 +346,20 @@ class DocumentRequestServiceTest {
 
         verify(sendNotificationService, never()).sendNotification(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void submitStoresBosAndMobileNotes() {
+        when(documentRequestRepository.findDocumentRequestSummaryByRequestNo(REQUEST_NO))
+                .thenReturn(summary("review", MOBILE_USER_UUID));
+        when(documentRequestRepository.findDocumentStatusIdByThaiName("รอผลกรมเจ้าท่า")).thenReturn("pending");
+        when(documentRequestRepository.updateDocumentRequestStatus(REQUEST_NO, "pending", false)).thenReturn(1);
+
+        service.updateDocumentRequestStatus(REQUEST_NO, "submit");
+
+        verify(documentRequestRepository).insertDocumentTransaction(
+                eq(REQUEST_ID), eq("SUBMIT_TO_DEPT"), eq("review"), eq("pending"),
+                eq("รอผลกรมเจ้าท่า"), eq("รอผลจากกรมเจ้าท่า"), any());
     }
 
     @Test

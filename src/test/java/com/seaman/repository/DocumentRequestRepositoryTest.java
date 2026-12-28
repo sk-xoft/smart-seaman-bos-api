@@ -72,9 +72,15 @@ class DocumentRequestRepositoryTest {
     void insertTransactionStoresCodesInsteadOfIds() {
         when(template.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
                 .thenReturn(List.of("PENDING_DOCUMENT_REVIEW"), List.of("PENDING_MARINE_DEPARTMENT_RESULT"));
-        repository.insertDocumentTransaction("request", "SUBMIT_TO_DEPT", "old-id", "new-id", null, null);
+        repository.insertDocumentTransaction("request", "SUBMIT_TO_DEPT", "old-id", "new-id",
+                "รอผลกรมเจ้าท่า", "รอผลจากกรมเจ้าท่า", null);
         ArgumentCaptor<MapSqlParameterSource> parameters = ArgumentCaptor.forClass(MapSqlParameterSource.class);
-        verify(template).update(anyString(), parameters.capture());
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(template).update(sql.capture(), parameters.capture());
+        assertTrue(sql.getValue().contains("note_mobile"));
+        assertTrue(sql.getValue().contains(":NOTE_MOBILE"));
+        assertEquals("รอผลกรมเจ้าท่า", parameters.getValue().getValue("NOTE"));
+        assertEquals("รอผลจากกรมเจ้าท่า", parameters.getValue().getValue("NOTE_MOBILE"));
         assertEquals("PENDING_DOCUMENT_REVIEW", parameters.getValue().getValue("FROM_STATUS"));
         assertEquals("PENDING_MARINE_DEPARTMENT_RESULT", parameters.getValue().getValue("TO_STATUS"));
     }

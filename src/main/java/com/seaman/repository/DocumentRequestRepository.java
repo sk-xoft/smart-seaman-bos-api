@@ -666,6 +666,18 @@ public class DocumentRequestRepository extends CommonRepository {
             String note,
             String actionedBy
     ) {
+        return insertDocumentTransaction(requestId, action, fromStatus, toStatus, note, null, actionedBy);
+    }
+
+    public int insertDocumentTransaction(
+            String requestId,
+            String action,
+            String fromStatus,
+            String toStatus,
+            String note,
+            String noteMobile,
+            String actionedBy
+    ) {
         try {
             if (toStatus == null) {
                 throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Target document status is required.");
@@ -681,8 +693,15 @@ public class DocumentRequestRepository extends CommonRepository {
             StringBuilder sql = new StringBuilder();
             sql.append("INSERT INTO m_document_transaction (");
             sql.append("request_id, action, from_status, to_status, note, actioned_at, actioned_by");
+            if (noteMobile != null) {
+                namedParameters.addValue("NOTE_MOBILE", noteMobile);
+                sql.append(", note_mobile");
+            }
             sql.append(") VALUES (");
             sql.append(":REQUEST_ID, :ACTION, :FROM_STATUS, :TO_STATUS, :NOTE, NOW(), :ACTIONED_BY");
+            if (noteMobile != null) {
+                sql.append(", :NOTE_MOBILE");
+            }
             sql.append(")");
 
             return template.update(sql.toString(), namedParameters);
