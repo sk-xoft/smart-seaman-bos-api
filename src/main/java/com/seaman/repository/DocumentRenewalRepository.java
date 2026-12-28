@@ -125,7 +125,7 @@ public class DocumentRenewalRepository extends CommonRepository {
             MapSqlParameterSource params = new MapSqlParameterSource()
                     .addValue("REQUEST_ID", requestId);
 
-                String sql = "SELECT d.tracking_no, d.carrier, d.shipped_date, d.delivery_status, " +
+            String sql = "SELECT d.id AS delivery_id, d.tracking_no, d.carrier, d.shipped_date, d.delivery_status, " +
                     "d.shipped_recorded_at, d.shipped_by, d.delivered_at, " +
                     "au.USERNAME AS shipped_by_username, au.FIRST_NAME AS shipped_by_first_name, " +
                     "au.LAST_NAME AS shipped_by_last_name, au.MOBILE_NUMBER AS shipped_by_mobile_number " +
@@ -137,6 +137,26 @@ public class DocumentRenewalRepository extends CommonRepository {
 
             List<Map<String, Object>> results = template.queryForList(sql, params);
             return results.isEmpty() ? null : results.get(0);
+        } catch (Exception ex) {
+            log.error("{}", ex.getMessage());
+            throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
+        }
+    }
+
+    public List<Map<String, Object>> findTrackingEvents(String deliveryId, String trackingNo) {
+        try {
+            MapSqlParameterSource params = new MapSqlParameterSource()
+                    .addValue("deliveryId", deliveryId)
+                    .addValue("trackingNo", trackingNo);
+            String sql = """
+                    SELECT DATE_FORMAT(status_date, '%Y-%m-%dT%H:%i:%s+07:00') AS event_time,
+                           status_description, location, postcode, status_code,
+                           UNIX_TIMESTAMP(created_at) AS recorded_at
+                    FROM m_delivery_transaction
+                    WHERE delivery_id = :deliveryId AND tracking_no = :trackingNo
+                    ORDER BY status_date DESC, id DESC
+                    """;
+            return template.queryForList(sql, params);
         } catch (Exception ex) {
             log.error("{}", ex.getMessage());
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());

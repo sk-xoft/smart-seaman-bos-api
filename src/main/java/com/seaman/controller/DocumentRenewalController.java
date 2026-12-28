@@ -42,7 +42,7 @@ public class DocumentRenewalController extends BaseController {
         return ok(success(request, detailService.detail(requestNo)));
     }
 
-    @Operation(summary = "Get Thailand Post tracking events for a document renewal")
+    @Operation(summary = "Get stored Thailand Post tracking events for a document renewal")
     @GetMapping(Routes.DOCUMENT_RENEWAL_TRACKING)
     public ResponseEntity<SuccessResponse<Map<String, Object>>> tracking(
             HttpServletRequest request, @PathVariable String requestNo) {

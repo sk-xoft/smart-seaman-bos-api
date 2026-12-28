@@ -39,10 +39,8 @@ class DocumentRenewalDetailServiceTest {
     @Mock
     private ProfileService profileService;
     @Mock
-    private ThailandPostTrackingService thailandPostTrackingService;
+    private SendNotificationService sendNotificationService;
     @Mock
-        private SendNotificationService sendNotificationService;
-        @Mock
     private AmazonS3 amazonS3;
 
     private DocumentRenewalDetailService service;
@@ -53,7 +51,6 @@ class DocumentRenewalDetailServiceTest {
                 repository,
                 documentRequestRepository,
                 profileService,
-                thailandPostTrackingService,
                 sendNotificationService,
                 amazonS3
         );
@@ -172,6 +169,41 @@ class DocumentRenewalDetailServiceTest {
         }
 
     @Test
+    void trackingReadsStoredEventsWithoutMarkingSuccessfulDelivery() {
+        when(repository.findByRequestNo("req")).thenReturn(Map.of("id", "r", "document_status_code", "DELIVERING"));
+        when(repository.findDeliveryByRequestId("r")).thenReturn(Map.of("delivery_id", "d", "tracking_no", " ABC "));
+        when(repository.findTrackingEvents("d", "ABC")).thenReturn(List.of(
+                Map.of("event_time", "2026-12-28T12:00:00+07:00", "status_description", "นำจ่ายสำเร็จ",
+                        "location", "Bangkok", "postcode", "10100", "status_code", "501", "recorded_at", 100L),
+                Map.of("event_time", "2026-12-27T12:00:00+07:00", "status_description", "รับฝาก",
+                        "location", "", "postcode", "", "status_code", "101", "recorded_at", 120L)));
+
+        Map<String, Object> result = service.tracking("req");
+
+        assertEquals("ABC", result.get("trackingNo"));
+        assertEquals("Thailand Post", result.get("provider"));
+        assertEquals("1970-01-01T00:02:00Z", result.get("lastUpdated"));
+        List<?> events = (List<?>) result.get("events");
+        assertEquals(Map.of("time", "2026-12-28T12:00:00+07:00", "status", "นำจ่ายสำเร็จ",
+                "location", "Bangkok", "postcode", "10100", "statusCode", "501", "current", true), events.getFirst());
+        assertEquals(false, ((Map<?, ?>) events.getLast()).get("current"));
+        verifyNoInteractions(documentRequestRepository, sendNotificationService);
+    }
+
+    @Test
+    void trackingReturnsEmptyHistoryWithoutFetchingLiveData() {
+        when(repository.findByRequestNo("req")).thenReturn(Map.of("id", "r", "document_status_code", "DELIVERED"));
+        when(repository.findDeliveryByRequestId("r")).thenReturn(Map.of("delivery_id", "d", "tracking_no", "ABC"));
+        when(repository.findTrackingEvents("d", "ABC")).thenReturn(List.of());
+
+        Map<String, Object> result = service.tracking("req");
+
+        assertEquals(List.of(), result.get("events"));
+        assertNull(result.get("lastUpdated"));
+        verifyNoInteractions(documentRequestRepository, sendNotificationService);
+    }
+
+    @Test
     void trackingMarksRequestDeliveredWhenThailandPostReportsSuccessfulDelivery() {
         String requestNo = "260700046";
         String requestId = "request-id";
@@ -179,16 +211,6 @@ class DocumentRenewalDetailServiceTest {
                 "id", requestId,
                 "document_status_code", "DELIVERING",
                 "mobile_user_uuid", "mobile-user-uuid"
-        ));
-        when(repository.findDeliveryByRequestId(requestId)).thenReturn(Map.of(
-                "tracking_no", "ED363095983TH"
-        ));
-        when(thailandPostTrackingService.track("ED363095983TH")).thenReturn(Map.of(
-                "trackingNo", "ED363095983TH",
-                "events", List.of(Map.of(
-                        "status", "นำจ่ายสำเร็จ",
-                        "statusCode", "501"
-                ))
         ));
         when(documentRequestRepository.findDocumentStatusIdByCode("DELIVERED"))
                 .thenReturn("delivered-status-id");
@@ -203,7 +225,10 @@ class DocumentRenewalDetailServiceTest {
                 "จัดส่งสำเร็จ", "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
         )).thenReturn(1);
 
-        service.tracking(requestNo);
+        service.markDeliveredIfSuccessful(requestNo, Map.of(
+                "trackingNo", "ED363095983TH",
+                "events", List.of(Map.of("status", "นำจ่ายสำเร็จ", "statusCode", "501"))
+        ));
 
         verify(documentRequestRepository).markDocumentRequestDeliveredIfDelivering(
                 requestNo,
@@ -257,21 +282,9 @@ class DocumentRenewalDetailServiceTest {
     void trackingDoesNotChangeRequestStatusWhileDeliveryIsInTransit() {
         String requestNo = "260700046";
         String requestId = "request-id";
-        when(repository.findByRequestNo(requestNo)).thenReturn(Map.of(
-                "id", requestId,
-                "document_status_code", "DELIVERING"
+        service.markDeliveredIfSuccessful(requestNo, Map.of(
+                "events", List.of(Map.of("status", "อยู่ระหว่างการขนส่ง", "statusCode", "201"))
         ));
-        when(repository.findDeliveryByRequestId(requestId)).thenReturn(Map.of(
-                "tracking_no", "ED363095983TH"
-        ));
-        when(thailandPostTrackingService.track("ED363095983TH")).thenReturn(Map.of(
-                "events", List.of(Map.of(
-                        "status", "อยู่ระหว่างการขนส่ง",
-                        "statusCode", "201"
-                ))
-        ));
-
-        service.tracking(requestNo);
 
         verify(documentRequestRepository, never()).markDocumentRequestDeliveredIfDelivering(
                 requestNo,

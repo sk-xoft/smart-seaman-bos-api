@@ -21,10 +21,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,7 +43,6 @@ public class DocumentRenewalDetailService {
     private final DocumentRenewalRepository repository;
     private final DocumentRequestRepository documentRequestRepository;
     private final ProfileService profileService;
-    private final ThailandPostTrackingService thailandPostTrackingService;
     private final SendNotificationService sendNotificationService;
     private final AmazonS3 getS3;
 
@@ -129,7 +131,7 @@ public class DocumentRenewalDetailService {
         return response;
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public Map<String, Object> tracking(String requestNo) {
         Map<String, Object> row = repository.findByRequestNo(requestNo);
         if (row == null) {
@@ -147,12 +149,31 @@ public class DocumentRenewalDetailService {
             throw new BusinessException(AppStatus.DATA_NOT_FOUND, "Tracking number not found.");
         }
 
-        Map<String, Object> trackingResult = thailandPostTrackingService.track(trackingNo.trim());
-        if (!"DELIVERED".equals(statusCode)) {
-            markDeliveredIfSuccessful(requestNo, trackingResult);
+        trackingNo = trackingNo.trim();
+        List<Map<String, Object>> rows = repository.findTrackingEvents(str(delivery, "delivery_id"), trackingNo);
+        List<Map<String, Object>> events = new ArrayList<>(rows.size());
+        Instant lastUpdated = null;
+        for (Map<String, Object> event : rows) {
+            events.add(Map.of(
+                    "time", event.get("event_time"),
+                    "status", event.get("status_description"),
+                    "location", event.get("location"),
+                    "postcode", event.get("postcode"),
+                    "statusCode", event.get("status_code"),
+                    "current", events.isEmpty()
+            ));
+            Instant recordedAt = Instant.ofEpochSecond(((Number) event.get("recorded_at")).longValue());
+            if (lastUpdated == null || recordedAt.isAfter(lastUpdated)) {
+                lastUpdated = recordedAt;
+            }
         }
 
-        return trackingResult;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("trackingNo", trackingNo);
+        result.put("provider", "Thailand Post");
+        result.put("events", events);
+        result.put("lastUpdated", lastUpdated == null ? null : lastUpdated.toString());
+        return result;
     }
 
     @Transactional
