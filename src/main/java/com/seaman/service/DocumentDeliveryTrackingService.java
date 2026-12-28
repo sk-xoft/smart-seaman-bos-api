@@ -63,7 +63,7 @@ public class DocumentDeliveryTrackingService {
                 }
                 for (String requestNo : requests.get(trackingNo)) {
                     try {
-                        if (documentRenewalDetailService.markDeliveredIfSuccessful(requestNo, result)) {
+                        if (documentRenewalDetailService.applyTrackingResult(requestNo, trackingNo, result)) {
                             delivered++;
                         }
                         checked++;

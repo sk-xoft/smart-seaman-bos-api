@@ -4,6 +4,7 @@ import com.amazonaws.services.s3.AmazonS3;
 import com.seaman.exception.BusinessException;
 import com.seaman.model.response.DocumentRenewalDetailResponse;
 import com.seaman.repository.DocumentRenewalRepository;
+import com.seaman.repository.DocumentRenewalRepository.DeliveryEvent;
 import com.seaman.repository.DocumentRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -204,6 +205,30 @@ class DocumentRenewalDetailServiceTest {
     }
 
     @Test
+    void storesEveryInTransitEventInBangkokTime() {
+        service.applyTrackingResult("req", "ABC", Map.of("events", List.of(
+                Map.of("time", "2026-12-28T05:00:00.000Z", "statusCode", 201, "status", "ขนส่ง",
+                        "location", "Bangkok", "postcode", "10100", "deliveryDescription", "รายละเอียด"),
+                Map.of("time", "2026-12-27 08:30:00+0700", "statusCode", "101", "status", "รับฝาก",
+                        "postcode", "-"))));
+
+        verify(repository).saveTrackingEvents("req", "ABC", List.of(
+                new DeliveryEvent("201", "ขนส่ง", LocalDateTime.of(2026, 12, 28, 12, 0),
+                        "Bangkok", "10100", "รายละเอียด"),
+                new DeliveryEvent("101", "รับฝาก", LocalDateTime.of(2026, 12, 27, 8, 30), "", "", null)));
+        verifyNoInteractions(documentRequestRepository, sendNotificationService);
+    }
+
+    @Test
+    void failedHistoryWritePreventsDeliveryCompletion() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("write failed"))
+                .when(repository).saveTrackingEvents(any(), any(), any());
+        assertThrows(IllegalStateException.class, () -> service.applyTrackingResult("req", "ABC",
+                Map.of("events", List.of(Map.of("time", "2026-12-28 12:00:00", "statusCode", "501")))));
+        verifyNoInteractions(documentRequestRepository, sendNotificationService);
+    }
+
+    @Test
     void trackingMarksRequestDeliveredWhenThailandPostReportsSuccessfulDelivery() {
         String requestNo = "260700046";
         String requestId = "request-id";
@@ -225,10 +250,13 @@ class DocumentRenewalDetailServiceTest {
                 "จัดส่งสำเร็จ", "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
         )).thenReturn(1);
 
-        service.markDeliveredIfSuccessful(requestNo, Map.of(
+        service.applyTrackingResult(requestNo, "ED363095983TH", Map.of(
                 "trackingNo", "ED363095983TH",
-                "events", List.of(Map.of("status", "นำจ่ายสำเร็จ", "statusCode", "501"))
+                "events", List.of(Map.of("status", "นำจ่ายสำเร็จ", "statusCode", "501",
+                        "time", "2026-12-28T12:00:00+07:00"))
         ));
+        verify(repository).saveTrackingEvents(requestNo, "ED363095983TH", List.of(
+                new DeliveryEvent("501", "นำจ่ายสำเร็จ", LocalDateTime.of(2026, 12, 28, 12, 0), "", "", null)));
 
         verify(documentRequestRepository).markDocumentRequestDeliveredIfDelivering(
                 requestNo,

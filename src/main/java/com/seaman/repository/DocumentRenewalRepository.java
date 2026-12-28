@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -141,6 +142,38 @@ public class DocumentRenewalRepository extends CommonRepository {
             log.error("{}", ex.getMessage());
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE, ex.getMessage());
         }
+    }
+
+    public record DeliveryEvent(String code, String description, LocalDateTime time, String location,
+                                String postcode, String deliveryDescription) {}
+
+    public void saveTrackingEvents(String requestNo, String trackingNo, List<DeliveryEvent> events) {
+        String lookup = """
+                SELECT d.id FROM m_delivery d
+                JOIN m_document_request dr ON dr.id COLLATE utf8mb4_unicode_ci = d.request_id COLLATE utf8mb4_unicode_ci
+                WHERE dr.request_no = :requestNo AND TRIM(d.tracking_no) = :trackingNo
+                FOR UPDATE
+                """;
+        String deliveryId = template.queryForObject(lookup, new MapSqlParameterSource()
+                .addValue("requestNo", requestNo).addValue("trackingNo", trackingNo), String.class);
+        String sql = """
+                INSERT INTO m_delivery_transaction
+                    (delivery_id, tracking_no, status_code, status_description, status_date,
+                     location, postcode, delivery_description)
+                VALUES (:deliveryId, :trackingNo, :code, :description, :time, :location, :postcode, :deliveryDescription)
+                ON DUPLICATE KEY UPDATE id = id
+                """;
+        MapSqlParameterSource[] batch = events.stream().map(event -> new MapSqlParameterSource()
+                .addValue("deliveryId", deliveryId)
+                .addValue("trackingNo", trackingNo)
+                .addValue("code", event.code())
+                .addValue("description", event.description())
+                .addValue("time", event.time())
+                .addValue("location", event.location())
+                .addValue("postcode", event.postcode())
+                .addValue("deliveryDescription", event.deliveryDescription()))
+                .toArray(MapSqlParameterSource[]::new);
+        template.batchUpdate(sql, batch);
     }
 
     public List<Map<String, Object>> findTrackingEvents(String deliveryId, String trackingNo) {

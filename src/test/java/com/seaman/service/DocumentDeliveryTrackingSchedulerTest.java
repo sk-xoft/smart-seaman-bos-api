@@ -50,8 +50,8 @@ class DocumentDeliveryTrackingSchedulerTest {
         new DocumentDeliveryTrackingScheduler(trackingService).updateDeliveryStatuses();
 
         verify(thailandPostTrackingService).track(List.of("ED363095983TH", "ED363095984TH"));
-        verify(documentRenewalDetailService).markDeliveredIfSuccessful("260700046", Map.of("events", List.of()));
-        verify(documentRenewalDetailService).markDeliveredIfSuccessful("260700047", Map.of("events", List.of()));
+        verify(documentRenewalDetailService).applyTrackingResult("260700046", "ED363095983TH", Map.of("events", List.of()));
+        verify(documentRenewalDetailService).applyTrackingResult("260700047", "ED363095984TH", Map.of("events", List.of()));
     }
 
     @Test
@@ -67,7 +67,7 @@ class DocumentDeliveryTrackingSchedulerTest {
         assertEquals(new DeliveryTrackingRunResponse(1, 0, 0), trackingService.tryRun().orElseThrow());
 
         verify(thailandPostTrackingService).track(List.of("ED363095984TH"));
-        verify(documentRenewalDetailService).markDeliveredIfSuccessful("260700047", Map.of("events", List.of()));
+        verify(documentRenewalDetailService).applyTrackingResult("260700047", "ED363095984TH", Map.of("events", List.of()));
     }
 
     @Test
@@ -119,8 +119,8 @@ class DocumentDeliveryTrackingSchedulerTest {
         Map<String, Object> result = Map.of("events", List.of());
         when(thailandPostTrackingService.track(List.of("shared", "other")))
                 .thenReturn(Map.of("shared", result, "other", result));
-        when(documentRenewalDetailService.markDeliveredIfSuccessful("a", result)).thenThrow(new RuntimeException());
-        when(documentRenewalDetailService.markDeliveredIfSuccessful("b", result)).thenReturn(true);
+        when(documentRenewalDetailService.applyTrackingResult("a", "shared", result)).thenThrow(new RuntimeException());
+        when(documentRenewalDetailService.applyTrackingResult("b", "shared", result)).thenReturn(true);
 
         assertEquals(new DeliveryTrackingRunResponse(2, 1, 1), trackingService.tryRun().orElseThrow());
     }

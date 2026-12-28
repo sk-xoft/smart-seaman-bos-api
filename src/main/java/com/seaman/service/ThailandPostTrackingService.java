@@ -211,6 +211,7 @@ public class ThailandPostTrackingService {
                 normalizedEvent.put("location", value(event, "location"));
                 normalizedEvent.put("postcode", value(event, "postcode"));
                 normalizedEvent.put("statusCode", value(event, "status"));
+                normalizedEvent.put("deliveryDescription", event.get("delivery_description"));
                 events.add(normalizedEvent);
             }
         }

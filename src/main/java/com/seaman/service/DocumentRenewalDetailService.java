@@ -12,6 +12,7 @@ import com.seaman.model.response.DocumentRenewalDetailItemResponse;
 import com.seaman.model.response.DocumentRenewalDetailResponse;
 import com.seaman.model.response.DocumentRenewalSummaryStatusResponse;
 import com.seaman.repository.DocumentRenewalRepository;
+import com.seaman.repository.DocumentRenewalRepository.DeliveryEvent;
 import com.seaman.repository.DocumentRequestRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -25,6 +26,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -177,7 +180,43 @@ public class DocumentRenewalDetailService {
     }
 
     @Transactional
-    public boolean markDeliveredIfSuccessful(String requestNo, Map<String, Object> trackingResult) {
+    public boolean applyTrackingResult(String requestNo, String trackingNo, Map<String, Object> result) {
+        if (!(result.get("events") instanceof List<?> rows) || rows.isEmpty()) {
+            return false;
+        }
+        List<DeliveryEvent> events = new ArrayList<>(rows.size());
+        for (Object row : rows) {
+            if (!(row instanceof Map<?, ?> event)) {
+                throw new IllegalArgumentException("Invalid tracking event");
+            }
+            String code = eventText(event.get("statusCode"));
+            if (code.isEmpty()) {
+                throw new IllegalArgumentException("Missing tracking status code");
+            }
+            events.add(new DeliveryEvent(code, eventText(event.get("status")),
+                    eventTime(eventText(event.get("time"))), eventText(event.get("location")),
+                    eventText(event.get("postcode")), (String) event.get("deliveryDescription")));
+        }
+        repository.saveTrackingEvents(requestNo, trackingNo, events);
+        return markDeliveredIfSuccessful(requestNo, result);
+    }
+
+    private static String eventText(Object value) {
+        return value == null || "-".equals(value) ? "" : value.toString().trim();
+    }
+
+    private static final DateTimeFormatter POST_TIME = new DateTimeFormatterBuilder()
+            .appendPattern("[uuuu-MM-dd][dd/MM/uuuu]['T'][' ']HH:mm:ss")
+            .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true)
+            .optionalStart().appendOffsetId().optionalEnd()
+            .toFormatter(Locale.ROOT).withResolverStyle(java.time.format.ResolverStyle.STRICT);
+
+    private static LocalDateTime eventTime(String time) {
+        String normalized = time.replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2");
+        return java.time.ZonedDateTime.parse(normalized, POST_TIME.withZone(BANGKOK)).toLocalDateTime();
+    }
+
+    boolean markDeliveredIfSuccessful(String requestNo, Map<String, Object> trackingResult) {
         if (!hasSuccessfulDelivery(trackingResult)) {
             return false;
         }
