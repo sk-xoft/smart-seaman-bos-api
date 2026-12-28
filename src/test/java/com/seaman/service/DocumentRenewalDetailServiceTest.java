@@ -199,8 +199,8 @@ class DocumentRenewalDetailServiceTest {
 
         when(documentRequestRepository.findDocumentStatusIdByCode("DELIVERING")).thenReturn("delivering-status-id");
         when(documentRequestRepository.insertDocumentTransaction(
-                requestId, "DELIVERED", "delivering-status-id", "delivered-status-id",
-                "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
+                requestId, "DELIVERY_COMPLETE", "delivering-status-id", "delivered-status-id",
+                "จัดส่งสำเร็จ", "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
         )).thenReturn(1);
 
         service.tracking(requestNo);
@@ -211,8 +211,8 @@ class DocumentRenewalDetailServiceTest {
         );
         verify(documentRequestRepository).markDeliveryDeliveredByRequestNo(requestNo);
         verify(documentRequestRepository).insertDocumentTransaction(
-                requestId, "DELIVERED", "delivering-status-id", "delivered-status-id",
-                "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
+                requestId, "DELIVERY_COMPLETE", "delivering-status-id", "delivered-status-id",
+                "จัดส่งสำเร็จ", "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
         );
         verify(sendNotificationService).sendNotification(
                 "mobile-user-uuid",
@@ -231,7 +231,7 @@ class DocumentRenewalDetailServiceTest {
         when(documentRequestRepository.markDocumentRequestDeliveredIfDelivering("req", "new-id")).thenReturn(1);
         when(repository.findByRequestNo("req")).thenReturn(Map.of("id", "request-id"));
         when(documentRequestRepository.insertDocumentTransaction(
-                "request-id", "DELIVERED", "old-id", "new-id", "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
+                "request-id", "DELIVERY_COMPLETE", "old-id", "new-id", "จัดส่งสำเร็จ", "จัดส่งสำเร็จ", "00000000-0000-0000-0000-000000000000"
         )).thenReturn(1);
 
         assertTrue(service.markDeliveredIfSuccessful("req", Map.of("events", List.of(Map.of("status", "นำจ่ายสำเร็จ")))));
@@ -278,7 +278,7 @@ class DocumentRenewalDetailServiceTest {
                 "delivered-status-id"
         );
         verify(documentRequestRepository, never()).markDeliveryDeliveredByRequestNo(requestNo);
-        verify(documentRequestRepository, never()).insertDocumentTransaction(any(), any(), any(), any(), any(), any());
+        verify(documentRequestRepository, never()).insertDocumentTransaction(any(), any(), any(), any(), any(), any(), any());
         verify(sendNotificationService, never()).sendNotification(
                 "mobile-user-uuid",
                 NOTI_TYPE_DOCUMENT_RENEWAL_DELIVERED,
@@ -305,7 +305,7 @@ class DocumentRenewalDetailServiceTest {
         service.markDeliveredIfSuccessful(requestNo, deliveredResult);
 
         verify(documentRequestRepository, never()).markDeliveryDeliveredByRequestNo(requestNo);
-        verify(documentRequestRepository, never()).insertDocumentTransaction(any(), any(), any(), any(), any(), any());
+        verify(documentRequestRepository, never()).insertDocumentTransaction(any(), any(), any(), any(), any(), any(), any());
         verify(sendNotificationService, never()).sendNotification(
                 "mobile-user-uuid",
                 NOTI_TYPE_DOCUMENT_RENEWAL_DELIVERED,

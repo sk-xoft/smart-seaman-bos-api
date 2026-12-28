@@ -185,7 +185,7 @@ public class DocumentRenewalDetailService {
             throw new BusinessException(AppStatus.DATA_NOT_FOUND, "Missing request or DELIVERING status for delivery history.");
         }
         int inserted = documentRequestRepository.insertDocumentTransaction(
-                requestId, "DELIVERED", deliveringStatusId, deliveredStatusId, "จัดส่งสำเร็จ", AppSys.SYSTEM_ACTION_UUID
+                requestId, "DELIVERY_COMPLETE", deliveringStatusId, deliveredStatusId, "จัดส่งสำเร็จ", "จัดส่งสำเร็จ", AppSys.SYSTEM_ACTION_UUID
         );
         if (inserted != 1) {
             throw new BusinessException(AppStatus.EXCEPTION_DATABASE, "Could not record delivery history.");
