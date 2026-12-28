@@ -224,6 +224,10 @@ class DocumentRequestServiceTest {
 
         service.saveDocumentDeptResult(request);
 
+        verify(documentRequestRepository).insertDocumentTransaction(
+                eq(REQUEST_ID), eq("RECORD_DEPT_RESULT"), eq("PENDING_DEPARTMENT_RESULT"),
+                eq("PENDING_DEPARTMENT_PICKUP"), eq("2026-09-01"), eq("รอรับเอกสารจากกรมเจ้าท่า"), any());
+
         verify(sendNotificationService, never()).sendNotification(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
         commitSynchronization();
@@ -273,6 +277,10 @@ class DocumentRequestServiceTest {
         beginTransactionSynchronization();
 
         service.saveDocumentPickupAction(request);
+
+        verify(documentRequestRepository).insertDocumentTransaction(
+                eq(REQUEST_ID), eq("RECORD_DELIVERY"), eq("PENDING_DELIVERY"), eq("DELIVERING"),
+                eq("trackingNo=ED363095983TH; shippedDate=2026-09-01"), eq("กำลังจัดส่ง"), any());
 
         verify(sendNotificationService, never()).sendNotification(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -346,6 +354,22 @@ class DocumentRequestServiceTest {
 
         verify(sendNotificationService, never()).sendNotification(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void updatePickupDatePreservesDateAndStoresMobileNote() {
+        DocumentPickupActionRequest request = new DocumentPickupActionRequest();
+        request.setRequestNo(REQUEST_NO);
+        request.setAction("update_pickup_date");
+        request.setAvailablePickupDate("2026-09-02");
+        when(documentRequestRepository.findDocumentRequestSummaryByRequestNo(REQUEST_NO))
+                .thenReturn(summary("PENDING_DEPARTMENT_PICKUP", MOBILE_USER_UUID));
+
+        service.saveDocumentPickupAction(request);
+
+        verify(documentRequestRepository).insertDocumentTransaction(
+                eq(REQUEST_ID), eq("RECORD_DEPT_RESULT"), eq("PENDING_DEPARTMENT_PICKUP"),
+                eq("PENDING_DEPARTMENT_PICKUP"), eq("2026-09-02"), eq("รอรับเอกสารจากกรมเจ้าท่า"), any());
     }
 
     @Test

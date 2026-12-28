@@ -51,6 +51,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class DocumentRequestService {
+    private static final String PENDING_PICKUP_MESSAGE = "รอรับเอกสารจากกรมเจ้าท่า";
+
 
     private final Logger log = LoggerFactory.getLogger(this.getClass());
     private static final long MAX_ATTACHMENT_FILE_SIZE = 10L * 1024 * 1024;
@@ -364,6 +366,7 @@ public class DocumentRequestService {
                         fromStatus,
                         targetStatusId,
                         availablePickupDate,
+                        PENDING_PICKUP_MESSAGE,
                         actionedBy
                 );
             }
@@ -372,7 +375,7 @@ public class DocumentRequestService {
                 registerNotificationAfterCommit(
                         stringValue(requestSummary.get("mobile_user_uuid")),
                         AppSys.NOTI_TYPE_DOCUMENT_PENDING_DEPARTMENT_PICKUP,
-                        "รอรับเอกสารจากกรมเจ้าท่า",
+                        PENDING_PICKUP_MESSAGE,
                         requestNo,
                         null
                 );
@@ -533,6 +536,7 @@ public class DocumentRequestService {
             boolean notificationChanged = false;
 
             String note;
+            String noteMobile = null;
             String transactionAction;
 
             switch (action) {
@@ -542,6 +546,7 @@ public class DocumentRequestService {
                         throw new BusinessException(AppStatus.EXCEPTION_GLOBAL, "Please provide {availablePickupDate}.");
                     }
                     transactionAction = "RECORD_DEPT_RESULT";
+                    noteMobile = PENDING_PICKUP_MESSAGE;
                     break;
                 case "receive_doc":
                     note = request.getReceivedDate() == null ? null : request.getReceivedDate().trim();
@@ -604,6 +609,7 @@ public class DocumentRequestService {
 
                     toStatus = deliveringStatusId;
                     statusNameTh = "กำลังจัดส่ง";
+                    noteMobile = statusNameTh;
                     notificationChanged = !Objects.equals(fromStatus, deliveringStatusId)
                             || !Objects.equals(normalizeTrackingNo(previousTrackingNo), normalizeTrackingNo(trackingNo))
                             || !Objects.equals(previousShippedDate, shippedDate);
@@ -627,6 +633,7 @@ public class DocumentRequestService {
                         fromStatus,
                         toStatus,
                         note,
+                        noteMobile,
                         actionedBy
                 );
             }
