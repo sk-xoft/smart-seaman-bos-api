@@ -1,9 +1,7 @@
 package com.seaman.interceptor;
 
 import com.seaman.constant.AppSys;
-import com.seaman.exception.MissingParameterException;
 import com.seaman.utils.HttpsUtils;
-import com.seaman.utils.ObjectValidatorUtils;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,14 +38,8 @@ public class APIInterceptor implements HandlerInterceptor {
         // Get client ip
         request.setAttribute(AppSys.CLIENT_IP, httpsUtils.getClientIp(request));
 
-        // Set Language is default EN
-        request.setAttribute(AppSys.LANGUAGE,  request.getHeader(AppSys.HEADER_LANGUAGE) == null ? AppSys.LANG_EN : request.getHeader(AppSys.HEADER_LANGUAGE));
-
-        // Validate Header
         String language = request.getHeader(AppSys.HEADER_LANGUAGE);
-        if(!ObjectValidatorUtils.validateMandatory(language)) {
-            throw new MissingParameterException("MA20004", " Missing header parameter Language.");
-        }
+        request.setAttribute(AppSys.LANGUAGE, language == null || language.isBlank() ? AppSys.LANG_TH : language);
 
         return true;
     }

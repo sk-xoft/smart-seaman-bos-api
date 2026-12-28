@@ -108,7 +108,7 @@ public class ExceptionAdvice  extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request){
         String code = AppStatus.ATTRIBUTE_IS_REQUIRE;
-        String message = messageCodeService.getMessageDescription(code, request.getHeader(AppSys.LANGUAGE));
+        String message = messageCodeService.getMessageDescription(code, (String) request.getAttribute(AppSys.LANGUAGE, WebRequest.SCOPE_REQUEST));
 
         /**
          * get attribute is missing parameter

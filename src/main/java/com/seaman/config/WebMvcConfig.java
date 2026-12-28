@@ -51,24 +51,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/swagger-ui.html/**",
                         "/swagger-ui/**",
-                        "/smart-seaman-swagger/**",
-                        // Temporary: bypass mandatory header checks for document request API testing
-                        "/v1/document-request",
-                        "/v1/document-request/**",
-                        "/v1/document-request-detail",
-                        "/v1/document-request-detail/**",
-                        "/v1/document-request-inspection",
-                        "/v1/document-request-inspection/**",
-                        "/v1/document-request-action",
-                        "/v1/document-request-action/**",
-                        "/v1/document-request-dept-result",
-                        "/v1/document-request-dept-result/**",
-                        "/v1/document-request-pickup-action",
-                        "/v1/document-request-pickup-action/**",
-                        "/v1/document-request-attachment-upload",
-                        "/v1/document-request-attachment-upload/**",
-                        "/v1/document-request-attachment-file",
-                        "/v1/document-request-attachment-file/**"
+                        "/smart-seaman-swagger/**"
                 ).addPathPatterns("/v1/**")
                 .order(1);
 

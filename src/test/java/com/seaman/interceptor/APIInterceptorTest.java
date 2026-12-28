@@ -1,12 +1,12 @@
 package com.seaman.interceptor;
 
-import com.seaman.exception.MissingParameterException;
+import com.seaman.constant.AppSys;
 import com.seaman.utils.HttpsUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -32,8 +32,22 @@ class APIInterceptorTest {
     }
 
     @Test
-    void stillRequiresLanguage() {
-        assertThrows(MissingParameterException.class,
-                () -> interceptor.preHandle(request, response, new Object()));
+    void defaultsToThaiWithoutLanguage() throws Exception {
+        assertTrue(interceptor.preHandle(request, response, new Object()));
+        assertEquals("TH", request.getAttribute(AppSys.LANGUAGE));
+    }
+
+    @Test
+    void defaultsToThaiForBlankLanguage() throws Exception {
+        request.addHeader("Language", "   ");
+        assertTrue(interceptor.preHandle(request, response, new Object()));
+        assertEquals("TH", request.getAttribute(AppSys.LANGUAGE));
+    }
+
+    @Test
+    void preservesExplicitLanguage() throws Exception {
+        request.addHeader("Language", "EN");
+        assertTrue(interceptor.preHandle(request, response, new Object()));
+        assertEquals("EN", request.getAttribute(AppSys.LANGUAGE));
     }
 }

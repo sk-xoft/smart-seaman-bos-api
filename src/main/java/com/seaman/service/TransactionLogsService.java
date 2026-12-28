@@ -33,7 +33,7 @@ public class TransactionLogsService {
             entity.setServiceName(serviceName);
 
             // Get header
-            String language = httpServletRequest.getHeader(AppSys.HEADER_LANGUAGE);
+            String language = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
             String deviceModel = httpServletRequest.getHeader(AppSys.HEADER_DEVICE_MODEL);
             String deviceInfo = httpServletRequest.getHeader(AppSys.HEADER_DEVICE_INFO);
             String authorization = httpServletRequest.getHeader(AppSys.HEADER_AUTHORIZATION);

@@ -31,7 +31,7 @@ public class MasterDataService {
 
     public MasterDataResponse list() {
 
-        String lang = httpServletRequest.getHeader(AppSys.HEADER_LANGUAGE);
+        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
 
         MasterDataResponse response = new MasterDataResponse();
         List<CompanyEntity> companyEntityList = new ArrayList<>();
@@ -75,7 +75,7 @@ public class MasterDataService {
     public MasterDataResponse listSchools() {
         String authorization = httpServletRequest.getHeader(AppSys.HEADER_AUTHORIZATION);
         String token = authorization.substring(7);
-        String lang = httpServletRequest.getHeader(AppSys.HEADER_LANGUAGE);
+        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
         String username = jwtTokenUtil.getUsernameFromToken(token);
 
         CompanyEntity companyEntity = companyRepository.getCompanyCode(username);
@@ -108,7 +108,7 @@ public class MasterDataService {
     public MasterDataResponse listCompanys() {
         String authorization = httpServletRequest.getHeader(AppSys.HEADER_AUTHORIZATION);
         String token = authorization.substring(7);
-        String lang = httpServletRequest.getHeader(AppSys.HEADER_LANGUAGE);
+        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
         String username = jwtTokenUtil.getUsernameFromToken(token);
 
         CompanyEntity companyEntity = companyRepository.getCompanyCode(username);
@@ -167,7 +167,7 @@ public class MasterDataService {
 
     public MasterDataDocumentResponse masterDataDocuments() {
 
-        String lang = httpServletRequest.getHeader(AppSys.HEADER_LANGUAGE);
+        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
 
         MasterDataDocumentResponse response =  new MasterDataDocumentResponse();
         List<DocumentResponse> documentEntities =  new ArrayList<>();

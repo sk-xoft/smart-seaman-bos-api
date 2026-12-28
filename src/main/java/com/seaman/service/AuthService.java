@@ -286,7 +286,7 @@ public class AuthService {
 
         try {
 
-            String lang = httpServletRequest.getHeader(AppSys.HEADER_LANGUAGE);
+            String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
 
             UsersEntity usersEntity = (UsersEntity) httpServletRequest.getAttribute("userObject");
 

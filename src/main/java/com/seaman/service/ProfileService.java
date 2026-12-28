@@ -42,7 +42,7 @@ public class ProfileService  {
 
     public ProfileResponse getProfile(String mobileUuid) {
 
-        String lang =  httpServletRequest.getHeader(AppSys.HEADER_LANGUAGE);
+        String lang = (String) httpServletRequest.getAttribute(AppSys.LANGUAGE);
         ProfileResponse profileResponse = new ProfileResponse();
 
         try {
